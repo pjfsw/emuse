@@ -4,37 +4,40 @@
 #include "task.h"
 #include "scheduler.h"
 
-static void hello_world_task(void) {
+static int hello_world_task(void) {
     uint32_t n = 0;
-    while (1) {
+    while (n < 0x1ffff) {
         if ((++n & 0x1fff) == 0) {
             bios_puts("hello world\r\n");
             //bios_test_trap0("hello world\r\n");
         }
     }
+    return 0;
 }
 
-static void counter_task(void) {
+static int counter_task(void) {
     uint32_t counter = 0;
     while (1) {
-        if ((++counter & 0xfff) == 0) {
+        if ((++counter & 0xffff) == 0) {
             bios_puts("counter ");
             bios_put_hex32(counter);
             bios_puts("\r\n");
         }
     }
+    return 0;
 }
 
-static void crashing_task(void) {
+static int crashing_task(void) {
     uint8_t *ptr = 0x10000;
     uint32_t count = 0;
     while (1) {
-        if ((++count & 0xffff) == 0) {
+        if ((++count & 0x3ffff) == 0) {
             uint16_t *ptr2 = ptr;
             bios_put_hex16(*ptr2);
             ptr++;
         }
     }
+    return 0;
 }
 
 int kmain(void)

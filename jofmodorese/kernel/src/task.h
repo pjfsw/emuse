@@ -28,9 +28,11 @@ typedef struct task {
     uint32_t    *stack_base;  /* Lowest address of supervisor stack, holds STACK_MAGIC */
     uint32_t    *user_stack_base;  /* Lowest address of user stack, holds STACK_MAGIC */
     char         name[TASK_NAME_LEN];  /* Copied, always zero-terminated */
+    int32_t      exit_code;   /* Return value of the entry function, valid when TASK_ZOMBIE */
 } task_t;
 
-typedef void (*task_entry_t)(void);
+/* The return value becomes the exit code of the task */
+typedef int (*task_entry_t)(void);
 
 
 #endif

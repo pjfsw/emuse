@@ -10,8 +10,10 @@
  */
 #ifdef __VBCC__
 #define REG(r) __reg(r)
+#define INLINE_ASM(s) = s
 #else
 #define REG(r)
+#define INLINE_ASM(s)
 #endif
 
 #endif

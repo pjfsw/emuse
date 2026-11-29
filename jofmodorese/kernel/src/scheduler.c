@@ -3,6 +3,7 @@
 #include "scheduler.h"
 #include "irq.h"
 #include "kstring.h"
+#include "syscall.h"
 
 #define SLICE_TICKS     3       /* Time slice, 20 ms at 150 Hz */
 
@@ -23,8 +24,9 @@ static uint32_t user_stacks[MAX_TASKS][USER_STACK_SIZE / 4];
 void task_run_first(void);
 
 /* Runs when no other task is ready, the timer switches away from it */
-static void idle_task(void) {
+static int idle_task(void) {
     while (1);
+    return 0;
 }
 
 int scheduler_tick(void) {
@@ -94,13 +96,25 @@ void scheduler_start(void) {
     task_run_first();           /* Restores the SR of the new task */
 }
 
-/* A task whose entry function returns ends up here */
-void task_exit_supervisor_mode(void) {
+void task_exit(REG("d0") int code) {
+    bios_puts("\r\nTask ");
+    bios_puts(current->name);
+    bios_puts(" exited with code ");
+    bios_put_hex32(code);
+    bios_puts("\r\n");
+
+    irq_save();                 /* Not restored, this task never runs again */
+    current->exit_code = code;
     current->state = TASK_ZOMBIE;
-    while (1) {
-        task_yield();
-    }
+    task_yield();               /* Never returns, a zombie is never selected */
+    while (true) {};
 }
+
+void task_exit_user_mode(REG("d0") int code) {
+    sysexit(code);
+    while (true) {};
+}
+
 
 /*
  * Create a task with a stack prepared as if it had been switched out
@@ -110,12 +124,20 @@ void task_exit_supervisor_mode(void) {
  *                 entry       PC  \ exception frame used by rte
  *                 SR              /
  *   ssp ->        d0-d7/a0-a6 all zero
+ *
+ * The user stack only holds the return address of user tasks:
+ *
+ *   high address: task_exit_user_mode
+ *   usp ->
+ *
+ * A slot is reused when its task has exited (TASK_ZOMBIE). The
+ * exit code is lost then, until there is a wait() to collect it.
  */
 static task_t *schedule_task(const char *name, task_entry_t entry, uint16_t initial_sr) {
     uint16_t sr = irq_save();   /* The scheduler must not see a half created task */
     for (int i = 0; i < MAX_TASKS; i++) {
         task_t *t = &tasks[i];
-        if (t->state != TASK_FREE) {
+        if (t->state != TASK_FREE && (t->state != TASK_ZOMBIE || t == current)) {
             continue;
         }
         // Set exit routine for user mode tasks
@@ -126,7 +148,7 @@ static task_t *schedule_task(const char *name, task_entry_t entry, uint16_t init
         uint32_t *stack = stacks[i];
         uint8_t *sp = (uint8_t *)&stack[TASK_STACK_SIZE / 4];
         sp -= 4;
-        *(uint32_t *)sp = (uint32_t)task_exit_supervisor_mode;
+        *(uint32_t *)sp = (uint32_t)task_exit;
         sp -= 4;
         *(uint32_t *)sp = (uint32_t)entry;
         sp -= 2;
@@ -139,12 +161,12 @@ static task_t *schedule_task(const char *name, task_entry_t entry, uint16_t init
         user_stacks[i][0] = STACK_MAGIC;
 
         t->ssp = (uint32_t)sp;
-        t->usp = (uint32_t)&user_stacks[i][USER_STACK_SIZE / 4];
         t->next = NULL;
         t->state = TASK_READY;
         t->priority = 0;
         t->id = i;
         t->wake_tick = 0;
+        t->exit_code = 0;
         t->stack_base = stack;
         t->user_stack_base = user_stacks[i];
         strlcpy(t->name, name, TASK_NAME_LEN);

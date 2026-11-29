@@ -1,6 +1,7 @@
 #ifndef _SCHED_H
 #define _SCHED_H
 
+#include "arch.h"
 #include "types.h"
 #include "task.h"
 
@@ -40,10 +41,17 @@ task_t *schedule_stask(const char *name, task_entry_t entry);
 // The scheduler ISR
 void scheduler_isr(void);
 
-// The routine for ending tasks from supervisor mode
-void task_exit_supervisor_mode(void);
+/*
+ * End the current task with an exit code, never returns. Entered by
+ * rts when the entry function of a supervisor task returns (d0 holds
+ * the return value), or from the SYS_EXIT system call.
+ */
+void task_exit(REG("d0") int code);
 
-// The routine for ending tasks from user mode
+/*
+ * Return address of user tasks (scheduler_arch.asm), calls SYS_EXIT
+ * with the return value in d0 as exit code
+ */
 void task_exit_user_mode(void);
 
 // THe handler of scheduler traps 

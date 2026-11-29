@@ -28,7 +28,7 @@
     xdef _task_exit_user_mode
     xdef _scheduler_trap_handler
     xdef _scheduler_isr
-    xref _task_exit_supervisor_mode
+    xref _task_exit
     xref _current
     xref _scheduler_next
     xref _scheduler_tick    
@@ -125,19 +125,17 @@ _scheduler_isr:
 .resume:
     RestoreRegisters
 
+;____________________________________________________________
+;
+; System calls, trap #0
+;
+; D0 - function number
+; D1 - argument
+;____________________________________________________________
 _scheduler_trap_handler:
     cmp.l #SYS_EXIT,d0
     bne.s .notSysExit
-    jmp _task_exit_supervisor_mode
+    move.l d1,d0                ; Exit code
+    jmp _task_exit              ; Never returns, the trap frame is abandoned
 .notSysExit:    
     rte
-;____________________________________________________________
-; Exit a user task
-;
-; D0 - contains the exit code passed on to the parent process
-;____________________________________________________________
-_task_exit_user_mode:    
-    move.l d0,d1
-    moveq #SYS_EXIT,d0    
-    trap #0
-    bra.s *
