@@ -121,3 +121,34 @@ int decodeMoveFromSr(uint16_t opcode, DecodedInstruction *di, M68kRegisters *reg
     }
     return eaCycles;
 }
+// Opcode bit 3: 0 = MOVE An,USP, 1 = MOVE USP,An
+#define MOVE_USP_TO_AREG 0x0008
+
+static int executeMoveUsp(DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata) {
+    if (!getFlag(registers, SR_FLAGS_S)) {
+        di->exception = VECTOR_PRIVILEGE_VIOLATION;
+        return 0;
+    }
+    // In supervisor mode a7 is the supervisor stack pointer, the user
+    // stack pointer is kept in registers->usp
+    if (di->opcode & MOVE_USP_TO_AREG) {
+        registers->a[di->dst.xn] = registers->usp;
+    } else {
+        registers->usp = registers->a[di->src.xn];
+    }
+    return 0; // 4 cycles, already accounted for in instruction fetch
+}
+
+int decodeMoveUsp(uint16_t opcode, DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata) {
+    di->execFunc = executeMoveUsp;
+    di->mnemonic = "MOVE";
+    di->size = IS_LONG;
+    if (opcode & MOVE_USP_TO_AREG) {
+        di->dst.mode = AM_AREG;
+        di->dst.xn = opcode & 7;
+    } else {
+        di->src.mode = AM_AREG;
+        di->src.xn = opcode & 7;
+    }
+    return 0;
+}

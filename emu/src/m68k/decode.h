@@ -49,6 +49,7 @@ typedef enum {
     IF_MOVE_TO_SR,
     IF_TO_CCR,
     IF_MOVE_FROM_SR,
+    IF_MOVE_USP,
     IF_BRANCH,
     IF_DBCC,
     IF_IMPLIED,

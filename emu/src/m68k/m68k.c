@@ -172,6 +172,21 @@ static void disassembleMoveFromSr(DecodedInstruction *di, Instruction *instructi
     disassembleEa(instruction, &di->dst, di->size);
 }
 
+static void disassembleMoveUsp(DecodedInstruction *di, Instruction *instruction) {
+    addDisassembly(instruction, ".L", SYM_MNEMONIC);
+    addPadding(instruction);
+    addDisassembly(instruction, " ", SYM_SYMBOL);
+    if (di->opcode & 0x0008) {      // MOVE USP,An
+        addDisassembly(instruction, "USP", SYM_REGISTER);
+        addDisassembly(instruction, ",", SYM_SYMBOL);
+        disassembleEa(instruction, &di->dst, di->size);
+    } else {                        // MOVE An,USP
+        disassembleEa(instruction, &di->src, di->size);
+        addDisassembly(instruction, ",", SYM_SYMBOL);
+        addDisassembly(instruction, "USP", SYM_REGISTER);
+    }
+}
+
 static void disassembleMove(DecodedInstruction *di, Instruction *instruction) {
     disassembleSize(di, instruction);
     addPadding(instruction);
@@ -325,6 +340,9 @@ static void disassemble(M68k *cpu, M68kRegisters *regs, char *address, Instructi
             break;
         case IF_TO_CCR:
             disassembleToCcr(&di, instruction);
+            break;
+        case IF_MOVE_USP:
+            disassembleMoveUsp(&di, instruction);
             break;
         case IF_MOVE_FROM_SR:
             disassembleMoveFromSr(&di, instruction);

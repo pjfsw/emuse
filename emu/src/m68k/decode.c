@@ -154,6 +154,7 @@ static const DecodeRule rules[] = {
     { 0xffff, 0x027c, decodeAndiSr,  IF_MOVE_TO_SR },
     { 0xffff, 0x0a7c, decodeEoriSr,  IF_MOVE_TO_SR },
     { 0xffff, 0x4e71, decodeNop, IF_IMPLIED},
+    { 0xfff0, 0x4e60, decodeMoveUsp, IF_MOVE_USP },
     { 0xffff, 0x4e75, decodeRts, IF_IMPLIED},
     { 0xffff, 0x4e73, decodeRte, IF_IMPLIED},    
     { 0xfff8, 0x4840, decodeSwap, IF_SINGLE_DEST },
