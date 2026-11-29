@@ -1,13 +1,19 @@
     incdir ../../../include
     include hardware.i
 
-    xdef _isr_configure
+    xdef _vectors_configure
     xref _kpanic
     xref _panic_msg
     xref _panic_regs
     xref _panic_group0
     xref _panic_frame
     xref _panic_stack_top
+
+    rsreset
+        timer_isr:      rs.l 1
+        trap0_handler:  rs.l 1
+        trap1_handler:  rs.l 1
+
 
 ;____________________________________________________________
 ;
@@ -25,13 +31,12 @@
     bra \2
     endm
 
-; Configure ISR
-; Timer task in A0
-; Trap0 handler in A1
-_isr_configure:
+; Configure vectors
+;
+; Exception vector struct in A0
+_vectors_configure:
     move.w #$2700,sr          ; disable while configuring
-    move.l a1,-(sp)           ; Trap0 handler in A1
-    move.l a0,-(sp)           ; TIMER ISR in A0
+    move.l a0,-(sp)           
     ; First set all exception vectors with a generic handler.
     ; Vectors 25-31 (autovector interrupts) are left as they are,
     ; the BIOS UART interrupt is still in use.
@@ -62,8 +67,10 @@ _isr_configure:
 
     lea dummy_isr(pc),a0
     move.l a0,IRQV_BLANK.w
-    move.l (sp)+,IRQV_TIMER.w
-    move.l (sp)+,$80.w ; Store trap0 handler
+    move.l (sp)+,a0
+    move.l trap0_handler(a0),$80.w 
+    move.l trap1_handler(a0),$84.w 
+    move.l timer_isr(a0),IRQV_TIMER.w
     move.b #TIMER_150HZ,OREG+TIMER_FREQ ; 150 Hz
     move.b #0,OREG+TIMER_ACT  ; Disable timer
     move.b #1,OREG+TIMER_ACT  ; Enable timer

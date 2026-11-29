@@ -19,8 +19,8 @@
     xdef _bios_getc
     xdef _bios_put_hex32
     xdef _bios_put_hex16
-    xdef _bios_trap0_handler
-    xdef _bios_test_trap0
+    xdef _bios_trap_handler
+    ;xdef _bios_test_trap0
 
 ;____________________________________________________________
 ;
@@ -57,7 +57,9 @@ _bios_putc:
 
 ; void bios_puts(REG("a1") const char *s)
 _bios_puts:
-    BiosCall CONPUTS
+    trap #1
+    rts
+    ;BiosCall CONPUTS
 
 ; int bios_getc(void) - character 0-255, or -1 if none available
 _bios_getc:
@@ -71,10 +73,9 @@ _bios_put_hex32:
 _bios_put_hex16:
     BiosCall CONPUTHEX16
 
-_bios_trap0_handler:
+_bios_trap_handler:
     BiosCallTrap CONPUTS
-    rte
 
-_bios_test_trap0:
-    trap #0
-    rts
+;_bios_test_trap1:
+    ;trap #1
+    ;rts

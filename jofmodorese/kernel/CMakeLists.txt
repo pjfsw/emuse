@@ -11,7 +11,7 @@ set(VLINK     vlink)
 set(ASM_SOURCES
     arch/m68k/entry.asm
     arch/m68k/bios.asm
-    arch/m68k/isr.asm
+    arch/m68k/vectors.asm
     arch/m68k/scheduler_arch.asm
     arch/m68k/irq.asm
 )

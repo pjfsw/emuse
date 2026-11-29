@@ -25,13 +25,19 @@
 
     xdef _task_yield
     xdef _task_run_first
+    xdef _task_exit_user_mode
+    xdef _scheduler_trap_handler
     xdef _scheduler_isr
+    xref _task_exit_supervisor_mode
     xref _current
     xref _scheduler_next
-    xref _scheduler_tick
+    xref _scheduler_tick    
 
 TASK_SSP equ 0                  ; Offset of ssp in task_t
 TASK_USP equ 4                  ; Offset of usp in task_t
+
+SYS_EXIT equ 0
+
 
 ;____________________________________________________________
 ;
@@ -118,3 +124,20 @@ _scheduler_isr:
     SwitchTask
 .resume:
     RestoreRegisters
+
+_scheduler_trap_handler:
+    cmp.l #SYS_EXIT,d0
+    bne.s .notSysExit
+    jmp _task_exit_supervisor_mode
+.notSysExit:    
+    rte
+;____________________________________________________________
+; Exit a user task
+;
+; D0 - contains the exit code passed on to the parent process
+;____________________________________________________________
+_task_exit_user_mode:    
+    move.l d0,d1
+    moveq #SYS_EXIT,d0    
+    trap #0
+    bra.s *

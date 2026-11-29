@@ -95,7 +95,7 @@ void scheduler_start(void) {
 }
 
 /* A task whose entry function returns ends up here */
-static void task_exit(void) {
+void task_exit_supervisor_mode(void) {
     current->state = TASK_ZOMBIE;
     while (1) {
         task_yield();
@@ -118,11 +118,15 @@ static task_t *schedule_task(const char *name, task_entry_t entry, uint16_t init
         if (t->state != TASK_FREE) {
             continue;
         }
+        // Set exit routine for user mode tasks
+        uint32_t *usp = &user_stacks[i][USER_STACK_SIZE / 4];
+        *--usp = (uint32_t)task_exit_user_mode;
+        t->usp = (uint32_t)usp;        
+
         uint32_t *stack = stacks[i];
         uint8_t *sp = (uint8_t *)&stack[TASK_STACK_SIZE / 4];
-
         sp -= 4;
-        *(uint32_t *)sp = (uint32_t)task_exit;
+        *(uint32_t *)sp = (uint32_t)task_exit_supervisor_mode;
         sp -= 4;
         *(uint32_t *)sp = (uint32_t)entry;
         sp -= 2;

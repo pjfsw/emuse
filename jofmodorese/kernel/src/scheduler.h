@@ -40,4 +40,13 @@ task_t *schedule_stask(const char *name, task_entry_t entry);
 // The scheduler ISR
 void scheduler_isr(void);
 
+// The routine for ending tasks from supervisor mode
+void task_exit_supervisor_mode(void);
+
+// The routine for ending tasks from user mode
+void task_exit_user_mode(void);
+
+// THe handler of scheduler traps 
+void scheduler_trap_handler(void);
+
 #endif
