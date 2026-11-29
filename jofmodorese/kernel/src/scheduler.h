@@ -40,4 +40,6 @@ task_t *task_create(const char *name, task_entry_t entry);
 /* Non-zero if the stack of the task has not overflowed */
 int task_stack_ok(const task_t *t);
 
+void scheduler_isr(void);
+
 #endif

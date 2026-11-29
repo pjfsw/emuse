@@ -24,7 +24,7 @@
 
     xdef _task_yield
     xdef _task_run_first
-    xdef _timer_isr
+    xdef _scheduler_isr
     xref _current
     xref _scheduler_next
     xref _scheduler_tick
@@ -93,7 +93,7 @@ _task_run_first:
 ; The CPU has pushed SR and PC, so saving the registers gives the
 ; same context layout as task_yield.
 ;____________________________________________________________
-_timer_isr:
+_scheduler_isr:
     SaveRegisters
     tst.b TIMERACK
     jsr _scheduler_tick             ; D0 != 0: switch task

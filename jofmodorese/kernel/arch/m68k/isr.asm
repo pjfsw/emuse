@@ -2,7 +2,6 @@
     include hardware.i
 
     xdef _isr_configure
-    xref _timer_isr                 ; context.asm
     xref _kpanic
     xref _panic_msg
     xref _panic_regs
@@ -26,8 +25,11 @@
     bra \2
     endm
 
+; Configure ISR
+; Timer task in A0
 _isr_configure:
     move.w #$2700,sr          ; disable while configuring
+    move.l a0,-(sp)           ; TIMER ISR in A0
     ; First set all exception vectors with a generic handler.
     ; Vectors 25-31 (autovector interrupts) are left as they are,
     ; the BIOS UART interrupt is still in use.
@@ -58,7 +60,7 @@ _isr_configure:
 
     lea dummy_isr(pc),a0
     move.l a0,IRQV_BLANK.w
-    move.l #_timer_isr,IRQV_TIMER.w
+    move.l (sp)+,IRQV_TIMER.w
     move.b #TIMER_150HZ,OREG+TIMER_FREQ ; 150 Hz
     move.b #0,OREG+TIMER_ACT  ; Disable timer
     move.b #1,OREG+TIMER_ACT  ; Enable timer

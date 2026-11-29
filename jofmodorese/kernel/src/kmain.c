@@ -39,7 +39,7 @@ static void crashing_task(void) {
 int kmain(void)
 {
     bios_puts("\r\nJofmodore SE kernel\r\n");    
-    isr_configure();
+    isr_configure(scheduler_isr);
     task_create("counter", counter_task);
     task_create("hello world", hello_world_task);
     task_create("crashing task", crashing_task);
