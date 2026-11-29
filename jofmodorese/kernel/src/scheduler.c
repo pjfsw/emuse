@@ -37,8 +37,17 @@ int scheduler_tick(void) {
     return --slice_left == 0;
 }
 
-static bool is_stack_ok(const task_t *t) {
-    return t->stack_base[0] == STACK_MAGIC;
+static bool is_stack_ok(const uint32_t *stack_base) {
+    return stack_base[0] == STACK_MAGIC;
+}
+
+static void stack_overflow(const char *which) {
+    bios_puts("\r\n");
+    bios_puts(which);
+    bios_puts(" stack overflow in task ");
+    bios_puts(current->name);
+    bios_puts(", halted\r\n");
+    while (1);
 }
 
 /*
@@ -46,11 +55,11 @@ static bool is_stack_ok(const task_t *t) {
  * task is ready.
  */
 void scheduler_next(void) {
-    if (!is_stack_ok(current)) {
-        bios_puts("\r\nStack overflow in task ");
-        bios_puts(current->name);
-        bios_puts(", halted\r\n");
-        while (1);
+    if (!is_stack_ok(current->stack_base)) {
+        stack_overflow("Supervisor");
+    }
+    if (!is_stack_ok(current->user_stack_base)) {
+        stack_overflow("User");
     }
     if (current->state == TASK_RUNNING) {
         current->state = TASK_READY;
@@ -122,6 +131,7 @@ task_t *schedule_task(const char *name, task_entry_t entry) {
             *(uint32_t *)sp = 0;
         }
         stack[0] = STACK_MAGIC;
+        user_stacks[i][0] = STACK_MAGIC;
 
         t->ssp = (uint32_t)sp;
         t->usp = (uint32_t)&user_stacks[i][USER_STACK_SIZE / 4];
@@ -131,6 +141,7 @@ task_t *schedule_task(const char *name, task_entry_t entry) {
         t->id = i;
         t->wake_tick = 0;
         t->stack_base = stack;
+        t->user_stack_base = user_stacks[i];
         strlcpy(t->name, name, TASK_NAME_LEN);
         irq_restore(sr);
         return t;

@@ -25,7 +25,8 @@ typedef struct task {
     uint8_t      priority;
     uint16_t     id;          /* Index in tasks[] */
     uint32_t     wake_tick;
-    uint32_t    *stack_base;  /* Lowest address of stack, holds STACK_MAGIC */
+    uint32_t    *stack_base;  /* Lowest address of supervisor stack, holds STACK_MAGIC */
+    uint32_t    *user_stack_base;  /* Lowest address of user stack, holds STACK_MAGIC */
     char         name[TASK_NAME_LEN];  /* Copied, always zero-terminated */
 } task_t;
 
