@@ -12,14 +12,13 @@ set(ASM_SOURCES
     arch/m68k/entry.asm
     arch/m68k/bios.asm
     arch/m68k/isr.asm
-    arch/m68k/switch.asm
+    arch/m68k/context.asm
     arch/m68k/irq.asm
 )
 
 set(C_SOURCES
     src/kmain.c
-    src/timer.c    
-    src/task.c
+    src/scheduler.c
     src/kstring.c
     src/panic.c
 )

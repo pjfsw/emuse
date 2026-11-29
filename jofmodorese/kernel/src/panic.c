@@ -1,6 +1,6 @@
 #include "types.h"
 #include "bios.h"
-#include "task.h"
+#include "scheduler.h"
 #include "panic.h"
 
 #define PANIC_STACK_SIZE 512    /* Bytes */

@@ -1,13 +1,9 @@
 #include "types.h"
 #include "bios.h"
-#include "timer.h"
 #include "isr.h"
 #include "task.h"
+#include "scheduler.h"
 
-/*
- * Neither task yields: they only take turns because the timer
- * interrupt switches between them.
- */
 static void hello_world_task(void) {
     uint32_t n = 0;
     while (1) {
@@ -23,8 +19,6 @@ static void counter_task(void) {
         if ((++counter & 0xfff) == 0) {
             bios_puts("counter ");
             bios_put_hex32(counter);
-            bios_puts(" jiffies ");
-            bios_put_hex32(timer_get_jiffies());
             bios_puts("\r\n");
         }
     }
@@ -32,10 +26,13 @@ static void counter_task(void) {
 
 static void crashing_task(void) {
     uint8_t *ptr = 0x10000;
+    uint32_t count = 0;
     while (1) {
-        uint16_t *ptr2 = ptr;
-        bios_put_hex16(*ptr2);
-        ptr++;
+        if ((++count & 0xffff) == 0) {
+            uint16_t *ptr2 = ptr;
+            bios_put_hex16(*ptr2);
+            ptr++;
+        }
     }
 }
 
@@ -46,6 +43,6 @@ int kmain(void)
     task_create("counter", counter_task);
     task_create("hello world", hello_world_task);
     task_create("crashing task", crashing_task);
-    task_start();
+    scheduler_start();
     return 0;
 }

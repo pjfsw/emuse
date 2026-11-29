@@ -1,0 +1,139 @@
+#include "types.h"
+#include "bios.h"
+#include "scheduler.h"
+#include "irq.h"
+#include "kstring.h"
+
+#define SLICE_TICKS     3       /* Time slice, 20 ms at 150 Hz */
+
+task_t *current;
+static task_t *idle;
+static volatile uint8_t slice_left;
+static volatile uint32_t jiffies;   /* Timer ticks since start */
+
+/* Restore the context of current and run it (context.asm) */
+void task_run_first(void);
+
+/* Runs when no other task is ready, the timer switches away from it */
+static void idle_task(void) {
+    while (1);
+}
+
+int scheduler_tick(void) {
+    jiffies++;
+    if (current == NULL) {
+        return 0;               /* Scheduler not started yet */
+    }
+    if (current == idle) {
+        return 1;               /* Let a task that became ready run at once */
+    }
+    return --slice_left == 0;
+}
+
+/*
+ * Round robin among the ready tasks, or the idle task if no other
+ * task is ready.
+ */
+void scheduler_next(void) {
+    if (!task_stack_ok(current)) {
+        bios_puts("\r\nStack overflow in task ");
+        bios_puts(current->name);
+        bios_puts(", halted\r\n");
+        while (1);
+    }
+    if (current->state == TASK_RUNNING) {
+        current->state = TASK_READY;
+    }
+    task_t *next = idle;
+    int i = current->id;
+    for (int n = 0; n < MAX_TASKS; n++) {
+        if (++i == MAX_TASKS) {
+            i = 0;
+        }
+        if (tasks[i].state == TASK_READY && &tasks[i] != idle) {
+            next = &tasks[i];
+            break;
+        }
+    }
+    current = next;
+    current->state = TASK_RUNNING;
+    slice_left = SLICE_TICKS;
+}
+
+void scheduler_start(void) {
+    uint16_t sr = irq_save();   /* No task switch before the first task runs */
+    idle = task_create("idle", idle_task);
+    if (idle == NULL) {
+        irq_restore(sr);
+        bios_puts("\r\nNo free slot for idle task, halted\r\n");
+        while (1);
+    }
+    current = idle;
+    scheduler_next();               /* First ready task, or idle */
+    task_run_first();           /* Restores the SR of the new task */
+}
+
+#define STACK_MAGIC     0xDEADBEEF
+#define TASK_INITIAL_SR 0x2200  /* Supervisor mode, interrupt mask 2 (see isr_configure) */
+#define SAVED_REGS      15      /* d0-d7/a0-a6, see context.asm */
+
+task_t tasks[MAX_TASKS];
+static uint32_t stacks[MAX_TASKS][TASK_STACK_SIZE / 4];
+
+/* A task whose entry function returns ends up here */
+static void task_exit(void) {
+    current->state = TASK_ZOMBIE;
+    while (1) {
+        task_yield();
+    }
+}
+
+/*
+ * Create a task with a stack prepared as if it had been switched out
+ * (the context layout of context.asm):
+ *
+ *   high address: task_exit   return address when entry returns
+ *                 entry       PC  \ exception frame used by rte
+ *                 SR              /
+ *   ssp ->        d0-d7/a0-a6 all zero
+ */
+task_t *task_create(const char *name, task_entry_t entry) {
+    uint16_t sr = irq_save();   /* The scheduler must not see a half created task */
+    for (int i = 0; i < MAX_TASKS; i++) {
+        task_t *t = &tasks[i];
+        if (t->state != TASK_FREE) {
+            continue;
+        }
+        uint32_t *stack = stacks[i];
+        uint8_t *sp = (uint8_t *)&stack[TASK_STACK_SIZE / 4];
+
+        sp -= 4;
+        *(uint32_t *)sp = (uint32_t)task_exit;
+        sp -= 4;
+        *(uint32_t *)sp = (uint32_t)entry;
+        sp -= 2;
+        *(uint16_t *)sp = TASK_INITIAL_SR;
+        for (int r = 0; r < SAVED_REGS; r++) {
+            sp -= 4;
+            *(uint32_t *)sp = 0;
+        }
+        stack[0] = STACK_MAGIC;
+
+        t->ssp = (uint32_t)sp;
+        t->next = NULL;
+        t->state = TASK_READY;
+        t->priority = 0;
+        t->id = i;
+        t->wake_tick = 0;
+        t->stack_base = stack;
+        strlcpy(t->name, name, TASK_NAME_LEN);
+        irq_restore(sr);
+        return t;
+    }
+    irq_restore(sr);
+    return NULL;
+}
+
+int task_stack_ok(const task_t *t) {
+    return t->stack_base[0] == STACK_MAGIC;
+}

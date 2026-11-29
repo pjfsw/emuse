@@ -1,0 +1,104 @@
+;____________________________________________________________
+;
+; Task context switching
+;
+; All saving, switching and restoring of task contexts is done
+; here. A task that is not running has its context on its own
+; stack, in the same layout as an interrupt leaves it:
+;
+;   ssp ->  d0-d7/a0-a6   (15 longwords)
+;           SR            (word)
+;           PC            (longword)
+;
+; task_t.ssp (offset 0) holds the saved stack pointer. The first
+; context of a new task is built by task_create (task.c).
+;
+; The context is saved by two kinds of entry, which can be mixed
+; freely since they leave the same layout:
+;   task_yield  voluntary, called by the task
+;   timer_isr   involuntary, when the time slice is used up
+;____________________________________________________________
+    include "hardware.i"
+
+    section "CODE",code
+
+    xdef _task_yield
+    xdef _task_run_first
+    xdef _timer_isr
+    xref _current
+    xref _scheduler_next
+    xref _scheduler_tick
+
+TASK_SSP equ 0                  ; Offset of ssp in task_t
+
+;____________________________________________________________
+;
+; Save the registers on top of the SR/PC frame
+;____________________________________________________________
+    macro SaveRegisters
+    movem.l d0-d7/a0-a6,-(sp)
+    endm
+
+;____________________________________________________________
+;
+; Store the stack pointer in current->ssp, let the scheduler
+; select the next task and switch to its stack
+;____________________________________________________________
+    macro SwitchTask
+    move.l _current,a0
+    move.l sp,TASK_SSP(a0)      ; current->ssp = sp
+    jsr _scheduler_next             ; Updates current
+    move.l _current,a0
+    move.l TASK_SSP(a0),sp      ; sp = current->ssp
+    endm
+
+;____________________________________________________________
+;
+; Restore the registers and continue the task
+;____________________________________________________________
+    macro RestoreRegisters
+    movem.l (sp)+,d0-d7/a0-a6
+    rte                         ; Restores SR and PC
+    endm
+
+;____________________________________________________________
+;
+; void task_yield(void)
+;
+; Save the context of the current task, let the scheduler pick
+; the next task and continue running that one.
+;____________________________________________________________
+_task_yield:
+    move.w sr,-(sp)             ; PC (from jsr) + SR = exception frame
+    move.w #$2700,sr            ; No interrupts while switching
+    SaveRegisters
+    SwitchTask
+    RestoreRegisters
+
+;____________________________________________________________
+;
+; void task_run_first(void)
+;
+; Restore the context of the current task and run it.
+;____________________________________________________________
+_task_run_first:
+    move.l _current,a0
+    move.l TASK_SSP(a0),sp      ; sp = current->ssp
+    RestoreRegisters
+
+;____________________________________________________________
+;
+; Timer interrupt, switches task when the time slice is used up.
+;
+; The CPU has pushed SR and PC, so saving the registers gives the
+; same context layout as task_yield.
+;____________________________________________________________
+_timer_isr:
+    SaveRegisters
+    tst.b TIMERACK
+    jsr _scheduler_tick             ; D0 != 0: switch task
+    tst.l d0
+    beq.s .resume
+    SwitchTask
+.resume:
+    RestoreRegisters
