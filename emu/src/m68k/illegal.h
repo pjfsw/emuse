@@ -10,3 +10,6 @@ int decodeLineA(uint16_t opcode, DecodedInstruction *di, M68kRegisters *register
 
 // $fxxx: line-F emulator exception
 int decodeLineF(uint16_t opcode, DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata);
+
+// $4e4x: TRAP #n, exception through vector 32 + n
+int decodeTrap(uint16_t opcode, DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata);

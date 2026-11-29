@@ -35,6 +35,7 @@ typedef enum {
 #define VECTOR_PRIVILEGE_VIOLATION  0x08
 #define VECTOR_LINE_A_EMULATOR      0x0a
 #define VECTOR_LINE_F_EMULATOR      0x0b
+#define VECTOR_TRAP_BASE            0x20    // TRAP #0, TRAP #n is VECTOR_TRAP_BASE + n
 #define NO_EXCEPTION                0xff
 
 typedef enum {
@@ -50,6 +51,7 @@ typedef enum {
     IF_TO_CCR,
     IF_MOVE_FROM_SR,
     IF_MOVE_USP,
+    IF_TRAP,
     IF_BRANCH,
     IF_DBCC,
     IF_IMPLIED,

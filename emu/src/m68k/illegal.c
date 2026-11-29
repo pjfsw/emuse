@@ -23,3 +23,11 @@ int decodeLineA(uint16_t opcode, DecodedInstruction *di, M68kRegisters *register
 int decodeLineF(uint16_t opcode, DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata) {
     return decodeException(di, "LINE-F", VECTOR_LINE_F_EMULATOR);
 }
+
+int decodeTrap(uint16_t opcode, DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata) {
+    // The vector number is kept in src.immediate for the disassembler
+    di->src.mode = AM_EXT;
+    di->src.xn = AM_EXT_IMMEDIATE;
+    di->src.immediate = opcode & 0x0f;
+    return decodeException(di, "TRAP", VECTOR_TRAP_BASE + (opcode & 0x0f));
+}

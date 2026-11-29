@@ -187,6 +187,15 @@ static void disassembleMoveUsp(DecodedInstruction *di, Instruction *instruction)
     }
 }
 
+static void disassembleTrap(DecodedInstruction *di, Instruction *instruction) {
+    char s[100];
+    addPadding(instruction);
+    addDisassembly(instruction, " ", SYM_SYMBOL);
+    addDisassembly(instruction, "#", SYM_SYMBOL);
+    sprintf(s, "%d", di->src.immediate);
+    addDisassembly(instruction, s, SYM_CONSTANT);
+}
+
 static void disassembleMove(DecodedInstruction *di, Instruction *instruction) {
     disassembleSize(di, instruction);
     addPadding(instruction);
@@ -343,6 +352,9 @@ static void disassemble(M68k *cpu, M68kRegisters *regs, char *address, Instructi
             break;
         case IF_MOVE_USP:
             disassembleMoveUsp(&di, instruction);
+            break;
+        case IF_TRAP:
+            disassembleTrap(&di, instruction);
             break;
         case IF_MOVE_FROM_SR:
             disassembleMoveFromSr(&di, instruction);
@@ -724,6 +736,7 @@ static int handleException(M68k *cpu, DecodedInstruction *di, uint32_t instructi
             cycles = 34;
             break;
         default:
+            // TRAP #n: 34 cycles including the instruction fetch
             raiseException(cpu, di->exception, cpu->registers.pc);  // The next instruction
             cycles = 30;
             break;

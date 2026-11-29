@@ -8,7 +8,8 @@ static void hello_world_task(void) {
     uint32_t n = 0;
     while (1) {
         if ((++n & 0x1fff) == 0) {
-            bios_puts("hello world\r\n");
+            //bios_puts("hello world\r\n");
+            bios_test_trap0("hello world\r\n");
         }
     }
 }
@@ -39,7 +40,7 @@ static void crashing_task(void) {
 int kmain(void)
 {
     bios_puts("\r\nJofmodore SE kernel\r\n");    
-    isr_configure(scheduler_isr);
+    isr_configure(scheduler_isr, bios_trap0_handler);
     schedule_task("counter", counter_task);
     schedule_task("hello world", hello_world_task);
     schedule_task("crashing task", crashing_task);

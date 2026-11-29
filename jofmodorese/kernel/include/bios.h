@@ -11,4 +11,7 @@ int  bios_getc(void);
 void bios_put_hex32(REG("d0") uint32_t value);
 void bios_put_hex16(REG("d0") uint16_t value);
 
+void bios_test_trap0(REG("a1") const char *s);
+void bios_trap0_handler(void);
+
 #endif
