@@ -3,6 +3,6 @@
 
 #include "arch.h"
 
-void isr_configure(REG("a0") void *timer_isr);
+void isr_configure(REG("a0") void (*timer_isr)(void));
 
 #endif

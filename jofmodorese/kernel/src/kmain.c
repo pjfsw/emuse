@@ -40,9 +40,9 @@ int kmain(void)
 {
     bios_puts("\r\nJofmodore SE kernel\r\n");    
     isr_configure(scheduler_isr);
-    task_create("counter", counter_task);
-    task_create("hello world", hello_world_task);
-    task_create("crashing task", crashing_task);
+    schedule_task("counter", counter_task);
+    schedule_task("hello world", hello_world_task);
+    schedule_task("crashing task", crashing_task);
     scheduler_start();
     return 0;
 }

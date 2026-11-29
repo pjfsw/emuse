@@ -6,10 +6,16 @@
 
 #define SLICE_TICKS     3       /* Time slice, 20 ms at 150 Hz */
 
+#define STACK_MAGIC     0xDEADBEEF
+#define TASK_INITIAL_SR 0x2200  /* Supervisor mode, interrupt mask 2 (see isr_configure) */
+#define SAVED_REGS      15      /* d0-d7/a0-a6, see context.asm */
+
 task_t *current;
 static task_t *idle;
 static volatile uint8_t slice_left;
 static volatile uint32_t jiffies;   /* Timer ticks since start */
+static task_t tasks[MAX_TASKS];
+static uint32_t stacks[MAX_TASKS][TASK_STACK_SIZE / 4];
 
 /* Restore the context of current and run it (context.asm) */
 void task_run_first(void);
@@ -30,12 +36,16 @@ int scheduler_tick(void) {
     return --slice_left == 0;
 }
 
+static bool is_stack_ok(const task_t *t) {
+    return t->stack_base[0] == STACK_MAGIC;
+}
+
 /*
  * Round robin among the ready tasks, or the idle task if no other
  * task is ready.
  */
 void scheduler_next(void) {
-    if (!task_stack_ok(current)) {
+    if (!is_stack_ok(current)) {
         bios_puts("\r\nStack overflow in task ");
         bios_puts(current->name);
         bios_puts(", halted\r\n");
@@ -62,7 +72,7 @@ void scheduler_next(void) {
 
 void scheduler_start(void) {
     uint16_t sr = irq_save();   /* No task switch before the first task runs */
-    idle = task_create("idle", idle_task);
+    idle = schedule_task("idle", idle_task);
     if (idle == NULL) {
         irq_restore(sr);
         bios_puts("\r\nNo free slot for idle task, halted\r\n");
@@ -72,13 +82,6 @@ void scheduler_start(void) {
     scheduler_next();               /* First ready task, or idle */
     task_run_first();           /* Restores the SR of the new task */
 }
-
-#define STACK_MAGIC     0xDEADBEEF
-#define TASK_INITIAL_SR 0x2200  /* Supervisor mode, interrupt mask 2 (see isr_configure) */
-#define SAVED_REGS      15      /* d0-d7/a0-a6, see context.asm */
-
-task_t tasks[MAX_TASKS];
-static uint32_t stacks[MAX_TASKS][TASK_STACK_SIZE / 4];
 
 /* A task whose entry function returns ends up here */
 static void task_exit(void) {
@@ -97,7 +100,7 @@ static void task_exit(void) {
  *                 SR              /
  *   ssp ->        d0-d7/a0-a6 all zero
  */
-task_t *task_create(const char *name, task_entry_t entry) {
+task_t *schedule_task(const char *name, task_entry_t entry) {
     uint16_t sr = irq_save();   /* The scheduler must not see a half created task */
     for (int i = 0; i < MAX_TASKS; i++) {
         task_t *t = &tasks[i];
@@ -132,8 +135,4 @@ task_t *task_create(const char *name, task_entry_t entry) {
     }
     irq_restore(sr);
     return NULL;
-}
-
-int task_stack_ok(const task_t *t) {
-    return t->stack_base[0] == STACK_MAGIC;
 }

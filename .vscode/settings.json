@@ -17,6 +17,7 @@
     "dos.h": "c",
     "*.asm": "m68k",
     "*.i": "m68k",
-    "stdint.h": "c"
+    "stdint.h": "c",
+    "types.h": "c"
   }
 }

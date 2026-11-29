@@ -4,5 +4,6 @@
 /* Kernel types, add kernel specific types here */
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 
 #endif
