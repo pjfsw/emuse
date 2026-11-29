@@ -7,7 +7,8 @@
 #define SLICE_TICKS     3       /* Time slice, 20 ms at 150 Hz */
 
 #define STACK_MAGIC     0xDEADBEEF
-#define TASK_INITIAL_SR 0x2200  /* Supervisor mode, interrupt mask 2 (see isr_configure) */
+#define STASK_INITIAL_SR 0x2200  // Supervisor mode, interrupt mask 2 (see isr_configure)
+#define UTASK_INITIAL_SR 0x0200  // User mode
 #define SAVED_REGS      15      /* d0-d7/a0-a6, see context.asm */
 
 task_t *current;
@@ -82,7 +83,7 @@ void scheduler_next(void) {
 
 void scheduler_start(void) {
     uint16_t sr = irq_save();   /* No task switch before the first task runs */
-    idle = schedule_task("idle", idle_task);
+    idle = schedule_stask("idle", idle_task);
     if (idle == NULL) {
         irq_restore(sr);
         bios_puts("\r\nNo free slot for idle task, halted\r\n");
@@ -110,7 +111,7 @@ static void task_exit(void) {
  *                 SR              /
  *   ssp ->        d0-d7/a0-a6 all zero
  */
-task_t *schedule_task(const char *name, task_entry_t entry) {
+static task_t *schedule_task(const char *name, task_entry_t entry, uint16_t initial_sr) {
     uint16_t sr = irq_save();   /* The scheduler must not see a half created task */
     for (int i = 0; i < MAX_TASKS; i++) {
         task_t *t = &tasks[i];
@@ -125,7 +126,7 @@ task_t *schedule_task(const char *name, task_entry_t entry) {
         sp -= 4;
         *(uint32_t *)sp = (uint32_t)entry;
         sp -= 2;
-        *(uint16_t *)sp = TASK_INITIAL_SR;
+        *(uint16_t *)sp = initial_sr;
         for (int r = 0; r < SAVED_REGS; r++) {
             sp -= 4;
             *(uint32_t *)sp = 0;
@@ -148,4 +149,12 @@ task_t *schedule_task(const char *name, task_entry_t entry) {
     }
     irq_restore(sr);
     return NULL;
+}
+
+task_t *schedule_stask(const char *name, task_entry_t entry) {
+    return schedule_task(name, entry, STASK_INITIAL_SR);
+}
+
+task_t *schedule_utask(const char *name, task_entry_t entry) {
+    return schedule_task(name, entry, UTASK_INITIAL_SR);
 }

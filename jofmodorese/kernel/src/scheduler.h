@@ -31,14 +31,11 @@ int scheduler_tick(void);
  */
 void scheduler_next(void);
 
-/* All task slots, indexed by task id */
-//extern task_t tasks[MAX_TASKS];
+/* Create a user task, returns NULL if no free slot */
+task_t *schedule_utask(const char *name, task_entry_t entry);
 
-/* Create a task, returns NULL if no free slot */
-task_t *schedule_task(const char *name, task_entry_t entry);
-
-//* Non-zero if the stack of the task has not overflowed */
-bool task_stack_ok(const task_t *t);
+/* Create a supervisor task, returns NULL if no free slot */
+task_t *schedule_stask(const char *name, task_entry_t entry);
 
 // The scheduler ISR
 void scheduler_isr(void);
