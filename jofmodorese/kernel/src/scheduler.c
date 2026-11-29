@@ -16,6 +16,7 @@ static volatile uint8_t slice_left;
 static volatile uint32_t jiffies;   /* Timer ticks since start */
 static task_t tasks[MAX_TASKS];
 static uint32_t stacks[MAX_TASKS][TASK_STACK_SIZE / 4];
+static uint32_t user_stacks[MAX_TASKS][USER_STACK_SIZE / 4];
 
 /* Restore the context of current and run it (context.asm) */
 void task_run_first(void);
@@ -123,6 +124,7 @@ task_t *schedule_task(const char *name, task_entry_t entry) {
         stack[0] = STACK_MAGIC;
 
         t->ssp = (uint32_t)sp;
+        t->usp = (uint32_t)&user_stacks[i][USER_STACK_SIZE / 4];
         t->next = NULL;
         t->state = TASK_READY;
         t->priority = 0;

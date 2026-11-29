@@ -10,7 +10,8 @@
 ;           SR            (word)
 ;           PC            (longword)
 ;
-; task_t.ssp (offset 0) holds the saved stack pointer. The first
+; task_t.ssp (offset 0) holds the saved stack pointer and
+; task_t.usp (offset 4) the saved user stack pointer. The first
 ; context of a new task is built by task_create (task.c).
 ;
 ; The context is saved by two kinds of entry, which can be mixed
@@ -30,6 +31,7 @@
     xref _scheduler_tick
 
 TASK_SSP equ 0                  ; Offset of ssp in task_t
+TASK_USP equ 4                  ; Offset of usp in task_t
 
 ;____________________________________________________________
 ;
@@ -41,14 +43,28 @@ TASK_SSP equ 0                  ; Offset of ssp in task_t
 
 ;____________________________________________________________
 ;
-; Store the stack pointer in current->ssp, let the scheduler
-; select the next task and switch to its stack
+; Restore the user stack pointer of current. Uses a0 and a1,
+; which are saved by SaveRegisters.
+;____________________________________________________________
+    macro RestoreUsp
+    move.l _current,a0
+    move.l TASK_USP(a0),a1
+    move.l a1,usp               ; usp = current->usp
+    endm
+
+;____________________________________________________________
+;
+; Store the stack pointers in current->ssp and current->usp,
+; let the scheduler select the next task and switch to its
+; stacks
 ;____________________________________________________________
     macro SwitchTask
     move.l _current,a0
     move.l sp,TASK_SSP(a0)      ; current->ssp = sp
+    move.l usp,a1
+    move.l a1,TASK_USP(a0)      ; current->usp = usp
     jsr _scheduler_next             ; Updates current
-    move.l _current,a0
+    RestoreUsp
     move.l TASK_SSP(a0),sp      ; sp = current->ssp
     endm
 
@@ -82,7 +98,7 @@ _task_yield:
 ; Restore the context of the current task and run it.
 ;____________________________________________________________
 _task_run_first:
-    move.l _current,a0
+    RestoreUsp
     move.l TASK_SSP(a0),sp      ; sp = current->ssp
     RestoreRegisters
 

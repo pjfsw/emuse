@@ -5,6 +5,7 @@
 
 #define MAX_TASKS       16
 #define TASK_STACK_SIZE 2048    /* Bytes per task */
+#define USER_STACK_SIZE 2048    /* Bytes per task */
 #define TASK_NAME_LEN   16      /* Including terminator */
 
 typedef enum {
@@ -18,6 +19,7 @@ typedef enum {
 
 typedef struct task {
     uint32_t     ssp;         /* MUST be first: saved stack pointer, offset 0 in context.asm */
+    uint32_t     usp;         /* MUST be second: saved user stack pointer, offset 4 in context.asm */
     struct task *next;        /* Ready queue / wait queue link */
     uint8_t      state;       /* task_state_t */
     uint8_t      priority;
