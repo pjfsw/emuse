@@ -96,7 +96,7 @@ void scheduler_start(void) {
     task_run_first();           /* Restores the SR of the new task */
 }
 
-void task_exit(REG("d0") int code) {
+void task_exit(REG("d1") int code) {
     bios_puts("\r\nTask ");
     bios_puts(current->name);
     bios_puts(" exited with code ");
@@ -110,7 +110,7 @@ void task_exit(REG("d0") int code) {
     while (true) {};
 }
 
-void task_exit_user_mode(REG("d0") int code) {
+void task_return(REG("d0") int code) {
     sysexit(code);
     while (true) {};
 }
@@ -120,14 +120,14 @@ void task_exit_user_mode(REG("d0") int code) {
  * Create a task with a stack prepared as if it had been switched out
  * (the context layout of context.asm):
  *
- *   high address: task_exit   return address when entry returns
+ *   high address: task_return return address when entry returns
  *                 entry       PC  \ exception frame used by rte
  *                 SR              /
  *   ssp ->        d0-d7/a0-a6 all zero
  *
  * The user stack only holds the return address of user tasks:
  *
- *   high address: task_exit_user_mode
+ *   high address: task_return
  *   usp ->
  *
  * A slot is reused when its task has exited (TASK_ZOMBIE). The
@@ -142,13 +142,13 @@ static task_t *schedule_task(const char *name, task_entry_t entry, uint16_t init
         }
         // Set exit routine for user mode tasks
         uint32_t *usp = &user_stacks[i][USER_STACK_SIZE / 4];
-        *--usp = (uint32_t)task_exit_user_mode;
+        *--usp = (uint32_t)task_return;
         t->usp = (uint32_t)usp;        
 
         uint32_t *stack = stacks[i];
         uint8_t *sp = (uint8_t *)&stack[TASK_STACK_SIZE / 4];
         sp -= 4;
-        *(uint32_t *)sp = (uint32_t)task_exit;
+        *(uint32_t *)sp = (uint32_t)task_return;
         sp -= 4;
         *(uint32_t *)sp = (uint32_t)entry;
         sp -= 2;

@@ -25,19 +25,16 @@
 
     xdef _task_yield
     xdef _task_run_first
-    xdef _task_exit_user_mode
     xdef _scheduler_trap_handler
     xdef _scheduler_isr
-    xref _task_exit
+    xref _syscall_table
+    xref _syscall_count
     xref _current
     xref _scheduler_next
     xref _scheduler_tick    
 
 TASK_SSP equ 0                  ; Offset of ssp in task_t
 TASK_USP equ 4                  ; Offset of usp in task_t
-
-SYS_EXIT equ 0
-
 
 ;____________________________________________________________
 ;
@@ -129,13 +126,18 @@ _scheduler_isr:
 ;
 ; System calls, trap #0
 ;
-; D0 - function number
-; D1 - argument
+; D0 - function number, index in syscall_table (syscall.c)
+; D1 - argument, passed on untouched
+; Returns the result in D0, -1 for an unknown function number
 ;____________________________________________________________
 _scheduler_trap_handler:
-    cmp.l #SYS_EXIT,d0
-    bne.s .notSysExit
-    move.l d1,d0                ; Exit code
-    jmp _task_exit              ; Never returns, the trap frame is abandoned
-.notSysExit:    
+    cmp.l _syscall_count,d0
+    bhs.s .unknown              ; Unsigned: negative numbers are caught too
+    lsl.l #2,d0
+    lea _syscall_table,a0
+    move.l (a0,d0.l),a0
+    jsr (a0)
+    rte
+.unknown:
+    moveq #-1,d0
     rte

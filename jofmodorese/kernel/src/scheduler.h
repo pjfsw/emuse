@@ -42,17 +42,17 @@ task_t *schedule_stask(const char *name, task_entry_t entry);
 void scheduler_isr(void);
 
 /*
- * End the current task with an exit code, never returns. Entered by
- * rts when the entry function of a supervisor task returns (d0 holds
- * the return value), or from the SYS_EXIT system call.
+ * End the current task with an exit code, never returns. The SYS_EXIT
+ * system call, the code is in d1 as for all system calls.
  */
-void task_exit(REG("d0") int code);
+void task_exit(REG("d1") int code);
 
 /*
- * Return address of user tasks (scheduler_arch.asm), calls SYS_EXIT
- * with the return value in d0 as exit code
+ * Return address of all tasks: when the entry function returns, its
+ * return value (d0) becomes the exit code through SYS_EXIT. Works in
+ * both user and supervisor mode.
  */
-void task_exit_user_mode(void);
+void task_return(REG("d0") int code);
 
 // THe handler of scheduler traps 
 void scheduler_trap_handler(void);
