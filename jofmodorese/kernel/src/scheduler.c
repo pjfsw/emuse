@@ -5,7 +5,11 @@
 #include "kstring.h"
 #include "syscall.h"
 
+#define TICK_HZ         150     /* Timer frequency, see vectors_configure */
 #define SLICE_TICKS     3       /* Time slice, 20 ms at 150 Hz */
+
+/* ms to ticks as a multiplication: TICK_HZ / 1000 scaled by 65536 */
+#define MS_TO_TICKS_MUL ((TICK_HZ * 65536UL) / 1000)
 
 #define STACK_MAGIC     0xDEADBEEF
 #define STASK_INITIAL_SR 0x2200  // Supervisor mode, interrupt mask 2 (see isr_configure)
@@ -29,11 +33,23 @@ static int idle_task(void) {
     return 0;
 }
 
+/* Make the sleeping tasks whose wake_tick has passed ready */
+static void wake_sleepers(void) {
+    for (int i = 0; i < MAX_TASKS; i++) {
+        task_t *t = &tasks[i];
+        /* Signed difference: correct also when jiffies wraps around */
+        if (t->state == TASK_SLEEPING && (int32_t)(jiffies - t->wake_tick) >= 0) {
+            t->state = TASK_READY;
+        }
+    }
+}
+
 int scheduler_tick(void) {
     jiffies++;
     if (current == NULL) {
         return 0;               /* Scheduler not started yet */
     }
+    wake_sleepers();
     if (current == idle) {
         return 1;               /* Let a task that became ready run at once */
     }
@@ -108,6 +124,28 @@ void task_exit(REG("d1") int code) {
     current->state = TASK_ZOMBIE;
     task_yield();               /* Never returns, a zombie is never selected */
     while (true) {};
+}
+
+/*
+ * Milliseconds to ticks, rounded up. Split in two halves so that
+ * the multiplication can not overflow for any 32-bit ms.
+ */
+static uint32_t ms_to_ticks(uint32_t ms) {
+    return (ms >> 16) * MS_TO_TICKS_MUL
+        + (((ms & 0xffff) * MS_TO_TICKS_MUL + 0xffff) >> 16);
+}
+
+void task_sleep_ticks(uint32_t ticks) {
+    uint16_t sr = irq_save();   /* The timer must not see a half updated task */
+    current->wake_tick = jiffies + ticks;
+    current->state = TASK_SLEEPING;
+    task_yield();               /* Returns when woken and selected again */
+    irq_restore(sr);
+}
+
+void task_sleep(REG("d1") uint32_t ms) {
+    /* One extra tick: the current tick has already partly passed */
+    task_sleep_ticks(ms_to_ticks(ms) + 1);
 }
 
 void task_return(REG("d0") int code) {

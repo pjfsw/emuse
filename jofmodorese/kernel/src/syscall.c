@@ -11,5 +11,6 @@ typedef void (*syscall_t)(void);       /* Each function takes its own registers 
  */
 const syscall_t syscall_table[] = {
     [SYS_EXIT] = (syscall_t)task_exit,
+    [SYS_SLEEP] = (syscall_t)task_sleep,
 };
 const uint32_t syscall_count = sizeof(syscall_table) / sizeof(syscall_table[0]);

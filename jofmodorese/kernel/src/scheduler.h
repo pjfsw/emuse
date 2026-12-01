@@ -48,6 +48,18 @@ void scheduler_isr(void);
 void task_exit(REG("d1") int code);
 
 /*
+ * Sleep for at least the given number of timer ticks. Other tasks run
+ * in the meantime, the task is made ready again by the timer.
+ */
+void task_sleep_ticks(uint32_t ticks);
+
+/*
+ * The SYS_SLEEP system call: sleep for at least ms milliseconds,
+ * rounded up to whole timer ticks (6.7 ms at 150 Hz).
+ */
+void task_sleep(REG("d1") uint32_t ms);
+
+/*
  * Return address of all tasks: when the entry function returns, its
  * return value (d0) becomes the exit code through SYS_EXIT. Works in
  * both user and supervisor mode.

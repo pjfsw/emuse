@@ -22,6 +22,7 @@ set(C_SOURCES
     src/syscall.c
     src/kstring.c
     src/panic.c
+    src/apps/tasktest.c
 )
 
 set(ROOT_ASM_INCLUDE
