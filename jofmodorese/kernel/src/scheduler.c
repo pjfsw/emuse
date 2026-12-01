@@ -35,10 +35,11 @@ static int idle_task(void) {
 
 /* Make the sleeping tasks whose wake_tick has passed ready */
 static void wake_sleepers(void) {
-    for (int i = 0; i < MAX_TASKS; i++) {
-        task_t *t = &tasks[i];
+    uint32_t now = jiffies;     /* Read the volatile once */
+    /* Pointer instead of index: tasks[i] costs a multiplication */
+    for (task_t *t = tasks; t < &tasks[MAX_TASKS]; t++) {
         /* Signed difference: correct also when jiffies wraps around */
-        if (t->state == TASK_SLEEPING && (int32_t)(jiffies - t->wake_tick) >= 0) {
+        if (t->state == TASK_SLEEPING && (int32_t)(now - t->wake_tick) >= 0) {
             t->state = TASK_READY;
         }
     }
@@ -84,13 +85,14 @@ void scheduler_next(void) {
         current->state = TASK_READY;
     }
     task_t *next = idle;
-    int i = current->id;
+    task_t *t = current;
+    /* Pointer instead of index: tasks[i] costs a multiplication */
     for (int n = 0; n < MAX_TASKS; n++) {
-        if (++i == MAX_TASKS) {
-            i = 0;
+        if (++t == &tasks[MAX_TASKS]) {
+            t = tasks;
         }
-        if (tasks[i].state == TASK_READY && &tasks[i] != idle) {
-            next = &tasks[i];
+        if (t->state == TASK_READY && t != idle) {
+            next = t;
             break;
         }
     }
