@@ -4,6 +4,7 @@
 #include "irq.h"
 #include "kstring.h"
 #include "syscall.h"
+#include "wait_queue.h"
 
 #define TICK_HZ         150     /* Timer frequency, see vectors_configure */
 #define SLICE_TICKS     3       /* Time slice, 20 ms at 150 Hz */
@@ -16,11 +17,11 @@
 #define UTASK_INITIAL_SR 0x0200  // User mode
 #define SAVED_REGS      15      /* d0-d7/a0-a6, see context.asm */
 
-task_t *current;
-static task_t *idle;
+Task *current;
+static Task *idle;
 static volatile uint8_t slice_left;
 static volatile uint32_t jiffies;   /* Timer ticks since start */
-static task_t tasks[MAX_TASKS];
+static Task tasks[MAX_TASKS];
 static uint32_t stacks[MAX_TASKS][TASK_STACK_SIZE / 4];
 static uint32_t user_stacks[MAX_TASKS][USER_STACK_SIZE / 4];
 
@@ -37,7 +38,7 @@ static int idle_task(void) {
 static void wake_sleepers(void) {
     uint32_t now = jiffies;     /* Read the volatile once */
     /* Pointer instead of index: tasks[i] costs a multiplication */
-    for (task_t *t = tasks; t < &tasks[MAX_TASKS]; t++) {
+    for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
         /* Signed difference: correct also when jiffies wraps around */
         if (t->state == TASK_SLEEPING && (int32_t)(now - t->wake_tick) >= 0) {
             t->state = TASK_READY;
@@ -84,8 +85,8 @@ void scheduler_next(void) {
     if (current->state == TASK_RUNNING) {
         current->state = TASK_READY;
     }
-    task_t *next = idle;
-    task_t *t = current;
+    Task *next = idle;
+    Task *t = current;
     /* Pointer instead of index: tasks[i] costs a multiplication */
     for (int n = 0; n < MAX_TASKS; n++) {
         if (++t == &tasks[MAX_TASKS]) {
@@ -155,6 +156,23 @@ void task_return(REG("d0") int code) {
     while (true) {};
 }
 
+void wait_on(WaitQueue *queue) {
+    uint16_t sr = irq_save();   // The timer must not see a half updated task 
+    current->state = TASK_BLOCKED;
+    wait_queue_add(queue, current);
+    task_yield();               // Returns when woken and selected again 
+    irq_restore(sr);
+}
+
+void wake_up_next(WaitQueue *queue) {
+    uint16_t sr = irq_save();   // The timer must not see a half updated task 
+    Task *task = wait_queue_take(queue);
+    if (task != NULL) {
+        task->state = TASK_READY;
+    }
+    irq_restore(sr);
+}
+
 
 /*
  * Create a task with a stack prepared as if it had been switched out
@@ -173,10 +191,10 @@ void task_return(REG("d0") int code) {
  * A slot is reused when its task has exited (TASK_ZOMBIE). The
  * exit code is lost then, until there is a wait() to collect it.
  */
-static task_t *schedule_task(const char *name, task_entry_t entry, uint16_t initial_sr) {
+static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_sr) {
     uint16_t sr = irq_save();   /* The scheduler must not see a half created task */
     for (int i = 0; i < MAX_TASKS; i++) {
-        task_t *t = &tasks[i];
+        Task *t = &tasks[i];
         if (t->state != TASK_FREE && (t->state != TASK_ZOMBIE || t == current)) {
             continue;
         }
@@ -217,10 +235,11 @@ static task_t *schedule_task(const char *name, task_entry_t entry, uint16_t init
     return NULL;
 }
 
-task_t *schedule_stask(const char *name, task_entry_t entry) {
+Task *schedule_stask(const char *name, TaskEntry entry) {
     return schedule_task(name, entry, STASK_INITIAL_SR);
 }
 
-task_t *schedule_utask(const char *name, task_entry_t entry) {
+Task *schedule_utask(const char *name, TaskEntry entry) {
     return schedule_task(name, entry, UTASK_INITIAL_SR);
 }
+

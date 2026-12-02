@@ -22,6 +22,7 @@ set(C_SOURCES
     src/syscall.c
     src/kstring.c
     src/panic.c
+    src/wait_queue.c
     src/apps/tasktest.c
 )
 

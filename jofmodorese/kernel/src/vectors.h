@@ -1,5 +1,5 @@
-#ifndef VECTORS_H
-#define VECTORS_H
+#ifndef _VECTORS_H
+#define _VECTORS_H
 
 #include "arch.h"
 

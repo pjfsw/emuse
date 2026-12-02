@@ -15,13 +15,13 @@ typedef enum {
     TASK_SLEEPING,          /* Waiting for wake_tick */
     TASK_BLOCKED,           /* Waiting for an event */
     TASK_ZOMBIE             /* Finished, slot not yet reclaimed */
-} task_state_t;
+} TaskState;
 
-typedef struct task {
+typedef struct Task {
     uint32_t     ssp;         /* MUST be first: saved stack pointer, offset 0 in context.asm */
     uint32_t     usp;         /* MUST be second: saved user stack pointer, offset 4 in context.asm */
-    struct task *next;        /* Ready queue / wait queue link */
-    uint8_t      state;       /* task_state_t */
+    struct Task *next;        /* Ready queue / wait queue link */
+    TaskState    state;       
     uint8_t      priority;
     uint16_t     id;          /* Index in tasks[] */
     uint32_t     wake_tick;
@@ -29,10 +29,10 @@ typedef struct task {
     uint32_t    *user_stack_base;  /* Lowest address of user stack, holds STACK_MAGIC */
     char         name[TASK_NAME_LEN];  /* Copied, always zero-terminated */
     int32_t      exit_code;   /* Return value of the entry function, valid when TASK_ZOMBIE */
-} task_t;
+} Task;
 
 /* The return value becomes the exit code of the task */
-typedef int (*task_entry_t)(void);
+typedef int (*TaskEntry)(void);
 
 
 #endif

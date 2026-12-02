@@ -4,9 +4,11 @@
 #include "arch.h"
 #include "types.h"
 #include "task.h"
+#include "wait_queue.h"
+
 
 /* Currently running task (also used by context.asm) */
-extern task_t *current;
+extern Task *current;
 
 /*
  * Create the idle task and start running the first ready task,
@@ -33,10 +35,10 @@ int scheduler_tick(void);
 void scheduler_next(void);
 
 /* Create a user task, returns NULL if no free slot */
-task_t *schedule_utask(const char *name, task_entry_t entry);
+Task *schedule_utask(const char *name, TaskEntry entry);
 
 /* Create a supervisor task, returns NULL if no free slot */
-task_t *schedule_stask(const char *name, task_entry_t entry);
+Task *schedule_stask(const char *name, TaskEntry entry);
 
 // The scheduler ISR
 void scheduler_isr(void);
@@ -58,6 +60,12 @@ void task_sleep_ticks(uint32_t ticks);
  * rounded up to whole timer ticks (6.7 ms at 150 Hz).
  */
 void task_sleep(REG("d1") uint32_t ms);
+
+// Wait until woken up by queue
+void wait_on(WaitQueue *queue);
+
+// Wake up the next task in queue
+void wake_up_next(WaitQueue *queue);
 
 /*
  * Return address of all tasks: when the entry function returns, its
