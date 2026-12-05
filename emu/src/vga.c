@@ -3,6 +3,7 @@
 #include <time.h>
 
 #include "vga.h"
+#include "font.h"
 #include <stdio.h>
 
 #define H_VISIBLE 640
@@ -13,23 +14,24 @@
 #define VGA_HDIV 1
 #define VGA_VDIV 1
 
-
+// Attribute byte: [7] font select (512 chars), [6:4] background, [3:0] foreground.
+// Palette is the PC text palette, which is exactly representable with 2-2-2 bit RGB output.
 static const uint32_t vgaPalette[16] = {
     0x000000FF, // 0  Black
-    0xB60000FF, // 1  Dark red
-    0x00B600FF, // 2  Dark green
-    0xB64900FF, // 3  Brown
-    0x0000B6FF, // 4  Dark blue
-    0xB600B6FF, // 5  Dark magenta
-    0x00B6B6FF, // 6  Dark cyan
-    0xB6B6B6FF, // 7  Light gray
-    0x494949FF, // 8  Dark gray
-    0xFF4949FF, // 9  Bright red
-    0x49FF49FF, // A  Bright green
-    0xFFFF49FF, // B  Yellow
-    0x4949FFFF, // C  Bright blue
-    0xFF49FFFF, // D  Bright magenta
-    0x49FFFFFF, // E  Bright cyan
+    0xAA0000FF, // 1  Red
+    0x00AA00FF, // 2  Green
+    0xAA5500FF, // 3  Brown
+    0x0000AAFF, // 4  Blue
+    0xAA00AAFF, // 5  Magenta
+    0x00AAAAFF, // 6  Cyan
+    0xAAAAAAFF, // 7  Light gray
+    0x555555FF, // 8  Dark gray
+    0xFF5555FF, // 9  Bright red
+    0x55FF55FF, // A  Bright green
+    0xFFFF55FF, // B  Yellow
+    0x5555FFFF, // C  Bright blue
+    0xFF55FFFF, // D  Bright magenta
+    0x55FFFFFF, // E  Bright cyan
     0xFFFFFFFF  // F  White
 };
 
@@ -65,7 +67,9 @@ void vgaInit(Vga *vga, SharedState *sharedState) {
         vga->vram[i] = rand() & 255;
         vga->cram[i] = rand() & 255;
     }
-    vga->fontBank = 0;
+    // Preload the 8x16 font at $F000 (font bank 15), where the BIOS puts its font
+    memcpy(&vga->vram[0xF000], fontGlyphData(), 4096);
+    vga->fontBank = 0x0f;
     vga->sharedState = sharedState;
     vga->activeWriteBuffer = vga->bufferA;
     vga->pollutionTimer = 0;
@@ -102,13 +106,14 @@ static void renderPixel(Vga *vga) {
             vga->pollutionTimer--;
         } else {   
             int baseOffset = vga->fontBank * 4096;                                 
-            vga->shiftByte = vga->vram[(vga->charByte<<4)+baseOffset + (scaledY & 15)];
+            int glyph = ((vga->attrByte >> 7) << 8) | vga->charByte;
+            vga->shiftByte = vga->vram[((glyph<<4)+baseOffset + (scaledY & 15)) & 0xffff];
         }
     }
     
     uint8_t colorIdx = (vga->shiftByte & 0x80) >> 7;
     vga->shiftByte <<= 1;
-    uint32_t color = vgaPalette[(vga->color >> (colorIdx ? 0 : 4)) & 0xf];
+    uint32_t color = vgaPalette[colorIdx ? (vga->color & 0xf) : ((vga->color >> 4) & 0x7)];
     vga->activeWriteBuffer[currentPixel] = color;
 }
 
