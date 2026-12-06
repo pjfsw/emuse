@@ -13,6 +13,7 @@
         timer_isr:      rs.l 1
         trap0_handler:  rs.l 1
         trap1_handler:  rs.l 1
+        uart_isr:       rs.l 1
 
 
 ;____________________________________________________________
@@ -39,7 +40,7 @@ _vectors_configure:
     move.l a0,-(sp)           
     ; First set all exception vectors with a generic handler.
     ; Vectors 25-31 (autovector interrupts) are left as they are,
-    ; the BIOS UART interrupt is still in use.
+    ; the ones in use are set below.
     lea generic_error_isr,a0
     lea $08.w,a1              ; Vectors 2-24: CPU exceptions, spurious interrupt
     moveq #24-2,d1
@@ -71,6 +72,8 @@ _vectors_configure:
     move.l trap0_handler(a0),$80.w 
     move.l trap1_handler(a0),$84.w 
     move.l timer_isr(a0),IRQV_TIMER.w
+    move.l uart_isr(a0),IRQV_UART.w
+    bset.b #1,UART_BASE+UART_MCR  ; RTS: allow the sender to transmit
     move.b #TIMER_150HZ,OREG+TIMER_FREQ ; 150 Hz
     move.b #0,OREG+TIMER_ACT  ; Disable timer
     move.b #1,OREG+TIMER_ACT  ; Enable timer

@@ -5,6 +5,7 @@
 #include "kstring.h"
 #include "syscall.h"
 #include "wait_queue.h"
+#include "console.h"
 
 #define TICK_HZ         150     /* Timer frequency, see vectors_configure */
 #define SLICE_TICKS     3       /* Time slice, 20 ms at 150 Hz */
@@ -225,6 +226,7 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         t->id = i;
         t->wake_tick = 0;
         t->exit_code = 0;
+        t->console = current != NULL ? current->console : current_console;
         t->stack_base = stack;
         t->user_stack_base = user_stacks[i];
         strlcpy(t->name, name, TASK_NAME_LEN);

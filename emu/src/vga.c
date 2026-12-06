@@ -84,9 +84,29 @@ void vgaInit(Vga *vga, SharedState *sharedState) {
 }*/
 
 static void renderPixel(Vga *vga) {
-    int currentPixel = vga->y * H_VISIBLE + vga->x;    
-    int scaledY = (vga->y+(vga->yScroll<<1))&0x1ff;
-    int scaledX = vga->x;
+    int currentPixel = vga->y * H_VISIBLE + vga->x;
+    uint8_t colorIdx = (vga->shiftByte & 0x80) >> 7;
+    vga->shiftByte <<= 1;
+    uint32_t color = vgaPalette[colorIdx ? (vga->color & 0xf) : ((vga->color >> 4) & 0x7)];
+    vga->activeWriteBuffer[currentPixel] = color;
+}
+
+// Fetches run one character cell ahead of the pixel output; the shift register
+// is loaded after the last pixel of a cell so the next glyph starts on the boundary.
+static void fetch(Vga *vga) {
+    int fetchX = vga->x + 8;
+    int fetchY = vga->y;
+    if (fetchX >= H_TOTAL) {
+        fetchX -= H_TOTAL;
+        if (++fetchY >= V_TOTAL) {
+            fetchY = 0;
+        }
+    }
+    if ((fetchX >= H_VISIBLE) || (fetchY >= V_VISIBLE)) {
+        return;
+    }
+    int scaledY = (fetchY+(vga->yScroll<<1))&0x1ff;
+    int scaledX = fetchX;
     int subPixel = 7 - (vga->x & 7);
 
     if (subPixel == 4) {
@@ -110,17 +130,13 @@ static void renderPixel(Vga *vga) {
             vga->shiftByte = vga->vram[((glyph<<4)+baseOffset + (scaledY & 15)) & 0xffff];
         }
     }
-    
-    uint8_t colorIdx = (vga->shiftByte & 0x80) >> 7;
-    vga->shiftByte <<= 1;
-    uint32_t color = vgaPalette[colorIdx ? (vga->color & 0xf) : ((vga->color >> 4) & 0x7)];
-    vga->activeWriteBuffer[currentPixel] = color;
 }
 
 static void tick(Vga *vga) {
     if ((vga->x < H_VISIBLE) && (vga->y < V_VISIBLE)) {
         renderPixel(vga);
     }
+    fetch(vga);
     vga->x++;
     if (vga->x >= H_TOTAL) {
         vga->x = 0;
@@ -162,7 +178,7 @@ void vgaWriteByte(void *userdata, uint32_t address, uint8_t byte) {
         vga->writtenAttr = byte;
     } else if (address == VGA_YSCROLL) {
         vga->yScroll = byte;
-    } else if (address = VGA_FONTBANK) {
+    } else if (address == VGA_FONTBANK) {
         vga->fontBank = byte & 0x0f;
     }
 }

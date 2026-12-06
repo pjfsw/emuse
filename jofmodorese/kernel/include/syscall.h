@@ -9,6 +9,11 @@
  */
 #define SYS_EXIT    0
 #define SYS_SLEEP   1
+#define SYS_GETC    2
+#define SYS_PUTC    3
+
+REG("d0") int syscall0(REG("d0") int nr)
+INLINE_ASM("\ttrap\t#0");
 
 REG("d0") int syscall1(REG("d0") int nr, REG("d1") int arg)
 INLINE_ASM("\ttrap\t#0");
@@ -18,5 +23,11 @@ INLINE_ASM("\ttrap\t#0");
 
 // Sleep for at least ms milliseconds (rounded up to whole timer ticks)
 #define syssleep(ms) syscall1(SYS_SLEEP,(ms))
+
+// Wait for a key, returns 0-255 (-1 if the task has no input)
+#define sysgetc() syscall0(SYS_GETC)
+
+// Print a character on the task's console
+#define sysputc(c) syscall1(SYS_PUTC,(c))
 
 #endif

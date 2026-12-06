@@ -14,6 +14,7 @@ set(ASM_SOURCES
     arch/m68k/vectors.asm
     arch/m68k/scheduler_arch.asm
     arch/m68k/irq.asm
+    arch/m68k/uart.asm
 )
 
 set(C_SOURCES
@@ -23,7 +24,9 @@ set(C_SOURCES
     src/kstring.c
     src/panic.c
     src/wait_queue.c
-    src/apps/tasktest.c
+    src/input.c
+    src/console.c
+    src/apps/shell.c
 )
 
 set(ROOT_ASM_INCLUDE
@@ -80,6 +83,7 @@ foreach(src ${C_SOURCES})
                 -c99
                 -cpu=68000
                 -O=1
+                -warnings-as-errors
                 -o=${generated_asm}
                 ${CMAKE_CURRENT_SOURCE_DIR}/${src}
         DEPENDS ${src} ${KERNEL_HEADERS}

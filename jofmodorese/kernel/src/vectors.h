@@ -9,6 +9,7 @@ typedef struct {
     Vector timer_isr;
     Vector trap0_handler;
     Vector trap1_handler;
+    Vector uart_isr;
 } Vectors;
 
 /**

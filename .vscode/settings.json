@@ -18,6 +18,8 @@
     "*.asm": "m68k",
     "*.i": "m68k",
     "stdint.h": "c",
-    "types.h": "c"
+    "types.h": "c",
+    "dispatcher.h": "c",
+    "stdbool.h": "c"
   }
 }

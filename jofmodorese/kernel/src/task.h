@@ -17,6 +17,8 @@ typedef enum {
     TASK_ZOMBIE             /* Finished, slot not yet reclaimed */
 } TaskState;
 
+struct Console;
+
 typedef struct Task {
     uint32_t     ssp;         /* MUST be first: saved stack pointer, offset 0 in context.asm */
     uint32_t     usp;         /* MUST be second: saved user stack pointer, offset 4 in context.asm */
@@ -29,6 +31,7 @@ typedef struct Task {
     uint32_t    *user_stack_base;  /* Lowest address of user stack, holds STACK_MAGIC */
     char         name[TASK_NAME_LEN];  /* Copied, always zero-terminated */
     int32_t      exit_code;   /* Return value of the entry function, valid when TASK_ZOMBIE */
+    struct Console *console;     
 } Task;
 
 /* The return value becomes the exit code of the task */
