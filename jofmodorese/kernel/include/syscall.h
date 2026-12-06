@@ -11,6 +11,7 @@
 #define SYS_SLEEP   1
 #define SYS_GETC    2
 #define SYS_PUTC    3
+#define SYS_PUTS    4
 
 REG("d0") int syscall0(REG("d0") int nr)
 INLINE_ASM("\ttrap\t#0");
@@ -29,5 +30,8 @@ INLINE_ASM("\ttrap\t#0");
 
 // Print a character on the task's console
 #define sysputc(c) syscall1(SYS_PUTC,(c))
+
+// Print a string on the task's console
+#define sysputs(s) syscall1(SYS_PUTS,(int)(s))
 
 #endif

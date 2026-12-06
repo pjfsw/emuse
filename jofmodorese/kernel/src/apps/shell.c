@@ -35,6 +35,7 @@ static void read_line(char *line) {
 
 int shell_main(void) {
     char line[LINE_LENGTH];
+    sysputs("Shell V0.01\r\n");
     while (true) {
         sysputc('%');           /* Prompt */
         sysputc(' ');

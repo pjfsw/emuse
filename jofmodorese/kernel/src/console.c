@@ -19,6 +19,13 @@ void k_putc(REG("d1") int c) {
     bios_putc(c);               /* Later: the console's output buffer */
 }
 
+void k_puts(REG("d1") char *s) {
+    if (current->console == NULL) {
+        return;                 /* No console: drop it */
+    }
+    bios_puts(s);               /* Later: the console's output buffer */
+}
+
 void dispatch_input(REG("d0") uint8_t c) {
     input_add(&current_console->input, c);
 }

@@ -14,6 +14,7 @@ const Syscall syscall_table[] = {
     [SYS_EXIT] = (Syscall)task_exit,
     [SYS_SLEEP] = (Syscall)task_sleep,
     [SYS_GETC] = (Syscall)k_getc,
-    [SYS_PUTC] = (Syscall)k_putc
+    [SYS_PUTC] = (Syscall)k_putc,
+    [SYS_PUTS] = (Syscall)k_puts,
 };
 const uint32_t syscall_count = sizeof(syscall_table) / sizeof(syscall_table[0]);
