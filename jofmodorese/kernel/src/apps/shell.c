@@ -3,15 +3,43 @@
 #include "types.h"
 #include "syscall.h"
 
-int shell_main(void) {
+#define LINE_LENGTH 64          /* Including terminator */
+
+/*
+ * Read a line into line, echoing as it is typed. Backspace (8 or 127)
+ * erases the last character, Enter ends the line. Other control
+ * characters are ignored, as are characters beyond the buffer.
+ */
+static void read_line(char *line) {
+    int len = 0;
     while (true) {
         int c = sysgetc();
-        if (c == '\r') {
+        if (c == 8 || c == 127) {
+            if (len > 0) {
+                len--;
+                sysputc(8);     /* Back, overwrite with a space, back again */
+                sysputc(' ');
+                sysputc(8);
+            }
+        } else if (c == '\r') {
             sysputc('\r');
             sysputc('\n');
-        } else {
+            line[len] = '\0';
+            return;
+        } else if (c >= ' ' && c < 127 && len < LINE_LENGTH - 1) {
+            line[len++] = c;
             sysputc(c);
         }
     }
-    return 0;    
+}
+
+int shell_main(void) {
+    char line[LINE_LENGTH];
+    while (true) {
+        sysputc('%');           /* Prompt */
+        sysputc(' ');
+        read_line(line);
+        /* Commands go here */
+    }
+    return 0;
 }
