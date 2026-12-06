@@ -2,20 +2,12 @@
 #define _TASK_H
 
 #include "types.h"
+#include "taskinfo.h"
 
 #define MAX_TASKS       16
 #define TASK_STACK_SIZE 2048    /* Bytes per task */
 #define USER_STACK_SIZE 2048    /* Bytes per task */
 #define TASK_NAME_LEN   16      /* Including terminator */
-
-typedef enum {
-    TASK_FREE = 0,          /* Slot unused (BSS is cleared, so all slots start free) */
-    TASK_READY,
-    TASK_RUNNING,
-    TASK_SLEEPING,          /* Waiting for wake_tick */
-    TASK_BLOCKED,           /* Waiting for an event */
-    TASK_ZOMBIE             /* Finished, slot not yet reclaimed */
-} TaskState;
 
 struct Console;
 

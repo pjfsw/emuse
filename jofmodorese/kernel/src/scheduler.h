@@ -74,6 +74,13 @@ void wake_up_next(WaitQueue *queue);
  */
 void task_return(REG("d0") int code);
 
+/*
+ * The SYS_TASKLIST system call: copy information about up to capacity
+ * tasks into buf, as one consistent snapshot. Returns the total number
+ * of tasks, which can be more than capacity.
+ */
+int task_list(REG("d1") int capacity, REG("a1") TaskInfo *buf);
+
 // THe handler of scheduler traps 
 void scheduler_trap_handler(void);
 

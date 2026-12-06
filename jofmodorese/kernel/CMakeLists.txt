@@ -15,6 +15,7 @@ set(ASM_SOURCES
     arch/m68k/scheduler_arch.asm
     arch/m68k/irq.asm
     arch/m68k/uart.asm
+    ../libc/arch/m68k/div.asm
 )
 
 set(C_SOURCES
@@ -27,6 +28,7 @@ set(C_SOURCES
     src/input.c
     src/console.c
     src/apps/shell.c
+    #src/apps/tasktest.c
     ../libc/src/string.c
 )
 
@@ -44,9 +46,9 @@ set(LIBC_INCLUDE
     ${CMAKE_CURRENT_SOURCE_DIR}/../libc/include
 )
 
-# No C library is linked. vbcc runtime helpers that the generated code
-# may call (e.g. __divs/__divu for 32-bit division and modulo on the
-# 68000) must be provided by the kernel itself when needed.
+# No vbcc C library is linked. The runtime helpers that the generated
+# code calls (__divs/__divu for 32-bit division and modulo on the
+# 68000) are in libc/arch/m68k/div.asm.
 
 file(GLOB KERNEL_HEADERS ${KERNEL_INCLUDE}/*.h ${ROOT_ASM_INCLUDE}/*.h ${LIBC_INCLUDE}/*.h)
 

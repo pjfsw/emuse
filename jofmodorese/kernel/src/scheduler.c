@@ -245,3 +245,23 @@ Task *schedule_utask(const char *name, TaskEntry entry) {
     return schedule_task(name, entry, UTASK_INITIAL_SR);
 }
 
+
+int task_list(REG("d1") int capacity, REG("a1") TaskInfo *buf) {
+    int count = 0;
+    uint16_t sr = irq_save();   /* One consistent snapshot: no task changes during the copy */
+    for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
+        if (t->state == TASK_FREE) {
+            continue;
+        }
+        if (count < capacity) {
+            TaskInfo *info = &buf[count];
+            info->id = t->id;
+            info->state = t->state;
+            info->priority = t->priority;
+            kstrlcpy(info->name, t->name, TASK_INFO_NAME_LEN);
+        }
+        count++;
+    }
+    irq_restore(sr);
+    return count;
+}

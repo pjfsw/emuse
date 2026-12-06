@@ -3,6 +3,7 @@
 #include "types.h"
 #include "syscall.h"
 #include "string.h"
+#include "taskinfo.h"
 
 #define LINE_LENGTH 64          /* Including terminator */
 
@@ -34,8 +35,57 @@ static void read_line(char *line) {
     }
 }
 
+#define PS_CAPACITY 16           /* TaskInfo on the user stack: 20 bytes each */
+
+static const char *state_names[] = {
+    [TASK_FREE]     = "FREE",
+    [TASK_READY]    = "READY",
+    [TASK_RUNNING]  = "RUNNING",
+    [TASK_SLEEPING] = "SLEEPING",
+    [TASK_BLOCKED]  = "BLOCKED",
+    [TASK_ZOMBIE]   = "ZOMBIE",
+};
+
+/* Print s, padded with spaces to at least width characters */
+static void put_padded(const char *s, int width) {
+    sysputs(s);
+    for (int n = strlen(s); n < width; n++) {
+        sysputc(' ');
+    }
+}
+
+/* Print n in decimal, right aligned in width characters */
+static void put_uint(unsigned int n, int width) {
+    char digits[11];            /* 4294967295 and terminator */
+    int i = sizeof(digits) - 1;
+    digits[i] = '\0';
+    do {
+        digits[--i] = '0' + n % 10;
+        n /= 10;
+    } while (n != 0);
+    for (int len = sizeof(digits) - 1 - i; len < width; len++) {
+        sysputc(' ');
+    }
+    sysputs(&digits[i]);
+}
+
 void ps(void) {
-    sysputs("ps\r\n");
+    TaskInfo list[PS_CAPACITY];
+    int n = systasklist(list, PS_CAPACITY);
+    int shown = n < PS_CAPACITY ? n : PS_CAPACITY;
+    sysputs(" ID  STATE     NAME\r\n");
+    for (int i = 0; i < shown; i++) {
+        put_uint(list[i].id, 3);
+        sysputs("  ");
+        put_padded(list[i].state <= TASK_ZOMBIE ? state_names[list[i].state] : "?", 10);
+        sysputs(list[i].name);
+        sysputs("\r\n");
+    }
+    if (n > shown) {
+        sysputs("... ");
+        put_uint(n - shown, 0);
+        sysputs(" more\r\n");
+    }
 }
 
 int shell_main(void) {
