@@ -2,6 +2,7 @@
 
 #include "types.h"
 #include "syscall.h"
+#include "string.h"
 
 #define LINE_LENGTH 64          /* Including terminator */
 
@@ -33,6 +34,10 @@ static void read_line(char *line) {
     }
 }
 
+void ps(void) {
+    sysputs("ps\r\n");
+}
+
 int shell_main(void) {
     char line[LINE_LENGTH];
     sysputs("Shell V0.01\r\n");
@@ -40,6 +45,11 @@ int shell_main(void) {
         sysputc('%');           /* Prompt */
         sysputc(' ');
         read_line(line);
+        if (!strcmp("ps",line)) {
+            ps();
+        } else {
+            sysputs("Command not found\r\n");
+        }
         /* Commands go here */
     }
     return 0;

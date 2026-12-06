@@ -229,7 +229,7 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         t->console = current != NULL ? current->console : current_console;
         t->stack_base = stack;
         t->user_stack_base = user_stacks[i];
-        strlcpy(t->name, name, TASK_NAME_LEN);
+        kstrlcpy(t->name, name, TASK_NAME_LEN);
         irq_restore(sr);
         return t;
     }

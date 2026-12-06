@@ -27,6 +27,7 @@ set(C_SOURCES
     src/input.c
     src/console.c
     src/apps/shell.c
+    ../libc/src/string.c
 )
 
 set(ROOT_ASM_INCLUDE
@@ -37,11 +38,17 @@ set(KERNEL_INCLUDE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
+# User-side library (strcmp, ...). Linked into the kernel image for now,
+# as long as the apps are; later a library of its own.
+set(LIBC_INCLUDE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../libc/include
+)
+
 # No C library is linked. vbcc runtime helpers that the generated code
 # may call (e.g. __divs/__divu for 32-bit division and modulo on the
 # 68000) must be provided by the kernel itself when needed.
 
-file(GLOB KERNEL_HEADERS ${KERNEL_INCLUDE}/*.h ${ROOT_ASM_INCLUDE}/*.h)
+file(GLOB KERNEL_HEADERS ${KERNEL_INCLUDE}/*.h ${ROOT_ASM_INCLUDE}/*.h ${LIBC_INCLUDE}/*.h)
 
 set(OBJECTS)
 
@@ -79,6 +86,7 @@ foreach(src ${C_SOURCES})
         COMMAND ${VBCC}
                 -I${KERNEL_INCLUDE}
                 -I${ROOT_ASM_INCLUDE}
+                -I${LIBC_INCLUDE}
                 -quiet
                 -c99
                 -cpu=68000
