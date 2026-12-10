@@ -95,10 +95,13 @@ int shell_main(void) {
         sysputc('%');           /* Prompt */
         sysputc(' ');
         read_line(line);
+        if (line[0] == '\0') {
+            continue;           /* Empty line: just a new prompt */
+        }
         if (!strcmp("ps",line)) {
             ps();
         } else {
-            sysputs("Command not found\r\n");
+            sysputs("The command you entered is not known\r\n");
         }
         /* Commands go here */
     }

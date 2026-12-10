@@ -14,7 +14,7 @@ set(ASM_SOURCES
     arch/m68k/vectors.asm
     arch/m68k/scheduler_arch.asm
     arch/m68k/irq.asm
-    arch/m68k/uart.asm
+    src/devices/uart.asm
     ../libc/arch/m68k/div.asm
 )
 
@@ -27,6 +27,7 @@ set(C_SOURCES
     src/wait_queue.c
     src/input.c
     src/console.c
+    src/devices/serial.c
     src/apps/shell.c
     #src/apps/tasktest.c
     ../libc/src/string.c

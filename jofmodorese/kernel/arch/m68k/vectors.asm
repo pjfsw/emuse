@@ -73,7 +73,6 @@ _vectors_configure:
     move.l trap1_handler(a0),$84.w 
     move.l timer_isr(a0),IRQV_TIMER.w
     move.l uart_isr(a0),IRQV_UART.w
-    bset.b #1,UART_BASE+UART_MCR  ; RTS: allow the sender to transmit
     move.b #TIMER_150HZ,OREG+TIMER_FREQ ; 150 Hz
     move.b #0,OREG+TIMER_ACT  ; Disable timer
     move.b #1,OREG+TIMER_ACT  ; Enable timer

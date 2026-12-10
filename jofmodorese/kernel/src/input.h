@@ -17,6 +17,9 @@ typedef struct Input {
     WaitQueue queue;            /* Tasks waiting for a character */
 } Input;
 
+/* Number of unread characters (a macro: vbcc does not inline at -O=1) */
+#define input_count(in) ((uint8_t)((in)->wr - (in)->rd))
+
 /* Add a character and wake the task that has waited longest, from interrupts */
 void input_add(REG("a0") Input *input, REG("d0") uint8_t c);
 

@@ -6,8 +6,9 @@
 #include "syscall.h"
 #include "apps/shell.h"
 #include "wait_queue.h"
+#include "devices/serial.h"
+#include "console.h"
 
-void uart_isr(void);    /* uart.asm */
     
 static WaitQueue queue;
 
@@ -33,6 +34,7 @@ int kmain(void)
         .uart_isr = uart_isr
     }; 
     vectors_configure(&vectors);
+    console_set_default(serial_init());
     bios_puts("\r\nJofmodore SE kernel\r\n");   
     //schedule_stask("counter", counter_task);
     //schedule_utask("hello world", hello_world_task);

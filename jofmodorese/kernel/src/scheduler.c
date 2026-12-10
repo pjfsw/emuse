@@ -226,7 +226,7 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         t->id = i;
         t->wake_tick = 0;
         t->exit_code = 0;
-        t->console = current != NULL ? current->console : current_console;
+        t->console = current != NULL ? current->console : console_default();
         t->stack_base = stack;
         t->user_stack_base = user_stacks[i];
         kstrlcpy(t->name, name, TASK_NAME_LEN);
