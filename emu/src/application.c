@@ -179,6 +179,10 @@ void appSetUploadFile(Application *app, const char *path) {
     app->uploadFile = path;
 }
 
+void appSetUart(Application *app, Uart *uart) {
+    app->uart = uart;
+}
+
 static void setStatusMessage(Application *app, const char *message) {
     snprintf(app->statusMessage, sizeof(app->statusMessage), "%s", message);
     app->statusUntil = SDL_GetTicks() + 3000;
@@ -473,12 +477,24 @@ static void renderFps(Application *app, int y, int height) {
     fontWrite(&app->font, buf, 2, y + 1, 0xFFFFFFDF);
 }
 
-static void renderTerminalBanner(Application *app, char *text) {
+static void renderBannerLine(Application *app, int y, char *text) {
     SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(app->renderer, 0, 0, 0, 200);
-    SDL_FRect rect = {.x = 0, .y = 0, .w = app->width, .h = 18};
+    SDL_FRect rect = {.x = 0, .y = y, .w = app->width, .h = 18};
     SDL_RenderFillRect(app->renderer, &rect);
-    fontWrite(&app->font, text, 2, 1, 0xFFFF55FF);
+    fontWrite(&app->font, text, 2, y + 1, 0xFFFF55FF);
+}
+
+static void renderTerminalBanner(Application *app, char *text) {
+    renderBannerLine(app, 0, text);
+}
+
+/* What goes over the pts while an outside program (picocom, a test) uses it */
+static void renderUartCounters(Application *app) {
+    char text[81];
+    snprintf(text, sizeof(text), "SENT: %u  RECEIVED: %u",
+        uartBytesSent(app->uart), uartBytesReceived(app->uart));
+    renderBannerLine(app, 18, text);
 }
 
 static void renderTerminalStatus(Application *app) {
@@ -491,6 +507,9 @@ static void renderTerminalStatus(Application *app) {
         renderTerminalBanner(app, app->statusMessage);
     } else if (app->showTerminal && !terminalIsAttached(&app->terminal)) {
         renderTerminalBanner(app, "TERMINAL DETACHED, PRESS [CTRL+SHIFT+D] TO ATTACH");
+        if (app->uart != NULL) {
+            renderUartCounters(app);
+        }
     }
 }
 

@@ -14,6 +14,7 @@
 #include "booleanfunc.h"
 #include "snes_pad.h"
 #include "terminal.h"
+#include "uart.h"
 
 typedef struct {
     Cpu *cpu;
@@ -43,6 +44,7 @@ typedef struct {
     uint16_t snesButtons;
     Terminal terminal;
     const char *uploadFile;     // Sent with Ctrl+Shift+U, NULL if not given
+    Uart *uart;                 // Byte counters shown while the terminal is detached, NULL if not given
     char statusMessage[81];     // Shown in the terminal banner until statusUntil
     uint64_t statusUntil;
     bool running;
@@ -60,6 +62,7 @@ bool appInit(Application *app, Cpu *cpu, Vga *vga, MainTicker mainTicker, void *
     SnesPad *snesPad);
 void appSetTerminalAttached(Application *app, bool attached);
 void appSetUploadFile(Application *app, const char *path);
+void appSetUart(Application *app, Uart *uart);
 void appResume(Application *app);
 void appRun(Application *app);
 void appDestroy(Application *app);

@@ -69,6 +69,8 @@ struct Uart {
     uint8_t fifo_enabled;
     uint8_t fifo_trigger;
     int32_t rxTimeout;    
+    volatile uint32_t bytesSent;        /* To the pts, read by the window thread */
+    volatile uint32_t bytesReceived;    /* From the pts */
 };
 
 Uart *uartCreate(uint32_t cpuClockSpeed, uint32_t uartClockSpeed) {
@@ -323,6 +325,7 @@ static void handleTxFifo(Uart *uart, int clocks) {
             return;
         }
         ptsWriteByte(uart->pts, uart->txShift);
+        uart->bytesSent++;
         uart->txShifting = false;
     } else {
         uart->sendTimer = 0;
@@ -352,6 +355,7 @@ static void handleRxFifo(Uart *uart, int clocks) {
             uint8_t byte;
             if (ptsReadByte(uart->pts, &byte)) {
                 fifoWrite(&uart->rfifo, byte);
+                uart->bytesReceived++;
                 uart->rxTimeout = 4 * uart->ticksPerCharacter;
             } else {
                 printf("RX BUG! This is not supposed to happen\n");
@@ -384,4 +388,12 @@ void uartClock(void *userdata, int clocks) {
 bool uartIsInterrupt(void *userdata) {
     Uart *uart = (Uart*)userdata;    
     return interruptId(uart) != IIR_NO_INTERRUPT;
+}
+
+uint32_t uartBytesSent(const Uart *uart) {
+    return uart->bytesSent;
+}
+
+uint32_t uartBytesReceived(const Uart *uart) {
+    return uart->bytesReceived;
 }

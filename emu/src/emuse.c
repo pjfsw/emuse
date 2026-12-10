@@ -288,6 +288,7 @@ int main(int argc, char* argv[]) {
     }
     appSetTerminalAttached(&app, !args.terminalDetached);
     appSetUploadFile(&app, args.uploadFile[0] ? args.uploadFile : NULL);
+    appSetUart(&app, uart);
     if (args.startRunning) {
         appResume(&app);
     }
