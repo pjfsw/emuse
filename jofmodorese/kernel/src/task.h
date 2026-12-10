@@ -16,7 +16,8 @@ typedef struct Task {
     uint32_t     usp;         /* MUST be second: saved user stack pointer, offset 4 in scheduler_arch.asm */
     struct Task *next;        /* Ready queue / wait queue link */
     TaskState    state;       
-    uint8_t      priority;
+    uint8_t      priority;      /* Used by the scheduler: base_priority, or higher while inherited */
+    uint8_t      base_priority; /* Set by task_set_priority */
     uint16_t     id;          /* Index in tasks[] */
     uint32_t     wake_tick;
     uint32_t    *stack_base;  /* Lowest address of supervisor stack, holds STACK_MAGIC */

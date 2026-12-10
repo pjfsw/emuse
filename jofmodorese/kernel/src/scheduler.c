@@ -126,6 +126,7 @@ void scheduler_start(void) {
         while (1);
     }
     idle->priority = PRIORITY_IDLE;
+    idle->base_priority = PRIORITY_IDLE;
     current = idle;
     scheduler_next();               /* First ready task, or idle */
     task_run_first();           /* Restores the SR of the new task */
@@ -231,6 +232,7 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         t->ssp = (uint32_t)sp;
         t->next = NULL;
         t->priority = PRIORITY_NORMAL;
+        t->base_priority = PRIORITY_NORMAL;
         make_ready(t);
         t->id = i;
         t->wake_tick = 0;
@@ -256,7 +258,11 @@ Task *schedule_utask(const char *name, TaskEntry entry) {
 
 void task_set_priority(Task *task, uint8_t priority) {
     uint16_t sr = irq_save();   /* The scheduler must not see a half updated task */
-    task->priority = priority;
+    bool inherited = task->priority > task->base_priority;
+    task->base_priority = priority;
+    if (!inherited || priority > task->priority) {
+        task->priority = priority;  /* An inherited higher priority stays until mutex_unlock */
+    }
     if (task->state == TASK_READY) {
         make_ready(task);       /* Switch to it if it is now more important */
     }
