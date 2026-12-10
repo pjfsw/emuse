@@ -22,6 +22,7 @@
     xref _console_input
     xref _serial_console
     xref _serial_tx_space
+    xref _scheduler_interrupt_exit
 
 LSR_DR          equ 0           ; LSR bit: received data available
 IER_ETBEI_BIT   equ 1           ; IER bit: THRE interrupt enabled
@@ -135,7 +136,7 @@ _uart_isr:
 
 .done:
     movem.l (sp)+,d0-d2/a0-a1
-    rte
+    jmp _scheduler_interrupt_exit ; rte, or a switch to a task woken here
 
     section "BSS",bss
 

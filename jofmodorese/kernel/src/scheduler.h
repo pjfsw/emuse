@@ -23,7 +23,8 @@ void task_yield(void);
 /*
  * Called from the timer interrupt (context.asm) on every tick.
  * Counts the ticks and returns non-zero when the current task
- * should be switched out (time slice used up).
+ * should be switched out (time slice used up, or a more important
+ * task is ready).
  */
 int scheduler_tick(void);
 
@@ -39,6 +40,24 @@ Task *schedule_utask(const char *name, TaskEntry entry);
 
 /* Create a supervisor task, returns NULL if no free slot */
 Task *schedule_stask(const char *name, TaskEntry entry);
+
+/* Set the priority of a task (PRIORITY_LOW, PRIORITY_NORMAL, ...) */
+void task_set_priority(Task *task, uint8_t priority);
+
+/*
+ * Set when a task more important than current has become ready.
+ * Checked by the timer tick and by scheduler_interrupt_exit, cleared
+ * by scheduler_next.
+ */
+extern volatile uint8_t need_reschedule;
+
+/*
+ * The end of interrupt handlers that can wake tasks: jump here instead
+ * of rte, with all registers as they were when the interrupt came.
+ * Switches to a more important task that the handler made ready, if
+ * the interrupted code allows a task switch (scheduler_arch.asm).
+ */
+void scheduler_interrupt_exit(void);
 
 // The scheduler ISR
 void scheduler_isr(void);

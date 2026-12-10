@@ -27,14 +27,19 @@
     xdef _task_run_first
     xdef _scheduler_trap_handler
     xdef _scheduler_isr
+    xdef _scheduler_interrupt_exit
     xref _syscall_table
     xref _syscall_count
     xref _current
     xref _scheduler_next
     xref _scheduler_tick    
+    xref _need_reschedule
 
 TASK_SSP equ 0                  ; Offset of ssp in task_t
 TASK_USP equ 4                  ; Offset of usp in task_t
+SAVED_SR equ 15*4               ; Offset of the stacked SR after SaveRegisters
+SR_MASK  equ $0700              ; Interrupt mask bits of SR
+TIMER_MASK equ $0300            ; Mask that blocks the timer (level 3)
 
 ;____________________________________________________________
 ;
@@ -118,6 +123,32 @@ _scheduler_isr:
     jsr _scheduler_tick             ; D0 != 0: switch task
     tst.l d0
     beq.s .resume
+    SwitchTask
+.resume:
+    RestoreRegisters
+
+;____________________________________________________________
+;
+; Interrupt exit, for interrupt handlers that can wake tasks
+;
+; Jumped to instead of rte, with the registers as they were when
+; the interrupt came. If the handler made a task ready that is more
+; important than current, switch to it now instead of at the next
+; timer tick. Only if the interrupted code had the timer enabled
+; (mask below 3): the timer could have switched there too. Not in
+; the BIOS, an irq_save section or another interrupt handler, the
+; timer switches as soon as these have ended.
+;____________________________________________________________
+_scheduler_interrupt_exit:
+    tst.b _need_reschedule
+    bne.s .switch
+    rte                         ; The common case: nothing woken
+.switch:
+    SaveRegisters
+    move.w SAVED_SR(sp),d0
+    and.w #SR_MASK,d0
+    cmp.w #TIMER_MASK,d0
+    bhs.s .resume               ; The timer was blocked: not here
     SwitchTask
 .resume:
     RestoreRegisters

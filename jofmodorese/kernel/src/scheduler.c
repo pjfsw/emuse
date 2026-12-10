@@ -22,6 +22,7 @@ Task *current;
 static Task *idle;
 static volatile uint8_t slice_left;
 static volatile uint32_t jiffies;   /* Timer ticks since start */
+volatile uint8_t need_reschedule;   /* A task with higher priority than current is ready */
 static Task tasks[MAX_TASKS];
 static uint32_t stacks[MAX_TASKS][TASK_STACK_SIZE / 4];
 static uint32_t user_stacks[MAX_TASKS][USER_STACK_SIZE / 4];
@@ -29,10 +30,21 @@ static uint32_t user_stacks[MAX_TASKS][USER_STACK_SIZE / 4];
 /* Restore the context of current and run it (context.asm) */
 void task_run_first(void);
 
-/* Runs when no other task is ready, the timer switches away from it */
+/* Runs when no other task is ready, a woken task takes over at once */
 static int idle_task(void) {
     while (1);
     return 0;
+}
+
+/*
+ * Make a task ready. If it is more important than the running task, the
+ * next interrupt exit or timer tick switches to it. Interrupts disabled.
+ */
+static void make_ready(Task *task) {
+    task->state = TASK_READY;
+    if (current != NULL && task->priority > current->priority) {
+        need_reschedule = 1;
+    }
 }
 
 /* Make the sleeping tasks whose wake_tick has passed ready */
@@ -42,7 +54,7 @@ static void wake_sleepers(void) {
     for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
         /* Signed difference: correct also when jiffies wraps around */
         if (t->state == TASK_SLEEPING && (int32_t)(now - t->wake_tick) >= 0) {
-            t->state = TASK_READY;
+            make_ready(t);
         }
     }
 }
@@ -53,8 +65,8 @@ int scheduler_tick(void) {
         return 0;               /* Scheduler not started yet */
     }
     wake_sleepers();
-    if (current == idle) {
-        return 1;               /* Let a task that became ready run at once */
+    if (need_reschedule) {
+        return 1;               /* A more important task is ready */
     }
     return --slice_left == 0;
 }
@@ -73,7 +85,9 @@ static void stack_overflow(const char *which) {
 }
 
 /*
- * Round robin among the ready tasks, or the idle task if no other
+ * The ready task with the highest priority, round robin among tasks of
+ * the same priority: the search starts after current, and only a higher
+ * priority replaces the first one found. The idle task if no other
  * task is ready.
  */
 void scheduler_next(void) {
@@ -93,14 +107,14 @@ void scheduler_next(void) {
         if (++t == &tasks[MAX_TASKS]) {
             t = tasks;
         }
-        if (t->state == TASK_READY && t != idle) {
+        if (t->state == TASK_READY && t->priority > next->priority) {
             next = t;
-            break;
         }
     }
     current = next;
     current->state = TASK_RUNNING;
     slice_left = SLICE_TICKS;
+    need_reschedule = 0;        /* The most important ready task runs now */
 }
 
 void scheduler_start(void) {
@@ -111,6 +125,7 @@ void scheduler_start(void) {
         bios_puts("\r\nNo free slot for idle task, halted\r\n");
         while (1);
     }
+    idle->priority = PRIORITY_IDLE;
     current = idle;
     scheduler_next();               /* First ready task, or idle */
     task_run_first();           /* Restores the SR of the new task */
@@ -169,7 +184,7 @@ void wake_up_next(WaitQueue *queue) {
     uint16_t sr = irq_save();   // The timer must not see a half updated task 
     Task *task = wait_queue_take(queue);
     if (task != NULL) {
-        task->state = TASK_READY;
+        make_ready(task);
     }
     irq_restore(sr);
 }
@@ -221,8 +236,8 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
 
         t->ssp = (uint32_t)sp;
         t->next = NULL;
-        t->state = TASK_READY;
-        t->priority = 0;
+        t->priority = PRIORITY_NORMAL;
+        make_ready(t);
         t->id = i;
         t->wake_tick = 0;
         t->exit_code = 0;
@@ -243,6 +258,15 @@ Task *schedule_stask(const char *name, TaskEntry entry) {
 
 Task *schedule_utask(const char *name, TaskEntry entry) {
     return schedule_task(name, entry, UTASK_INITIAL_SR);
+}
+
+void task_set_priority(Task *task, uint8_t priority) {
+    uint16_t sr = irq_save();   /* The scheduler must not see a half updated task */
+    task->priority = priority;
+    if (task->state == TASK_READY) {
+        make_ready(task);       /* Switch to it if it is now more important */
+    }
+    irq_restore(sr);
 }
 
 
