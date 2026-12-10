@@ -1,6 +1,8 @@
 #include "console.h"
 #include "scheduler.h"
 #include "irq.h"
+#include "kstring.h"
+#include "syscall.h"
 
 static Console *default_console;
 
@@ -25,14 +27,35 @@ int console_getc(Console *con) {
     return c;
 }
 
+static const char newline[] = "\r\n";
+
+void console_write(Console *con, const char *buffer, int length) {
+    CharDevice *device = con->device;
+    const char *end = buffer + length;
+    const char *start = buffer;     /* Not yet written */
+    mutex_lock(&con->write_lock);
+    for (const char *p = buffer; p < end; p++) {
+        if (*p == '\n') {
+            if (p > start) {
+                device->ops->write(device, start, p - start);
+            }
+            device->ops->write(device, newline, 2);
+            start = p + 1;
+        }
+    }
+    if (end > start) {
+        device->ops->write(device, start, end - start);
+    }
+    mutex_unlock(&con->write_lock);
+}
+
 void console_putc(Console *con, uint8_t c) {
-    con->device->ops->putc(con->device, c);
+    char character = c;
+    console_write(con, &character, 1);
 }
 
 void console_puts(Console *con, const char *s) {
-    while (*s != '\0') {
-        con->device->ops->putc(con->device, *s++);
-    }
+    console_write(con, s, kstrlen(s));
 }
 
 void console_set_default(Console *con) {
@@ -62,4 +85,12 @@ void k_puts(REG("d1") const char *s) {
         return;                 /* No console: drop it */
     }
     console_puts(current->console, s);
+}
+
+int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length) {
+    if ((fd != STDOUT_FILENO && fd != STDERR_FILENO) || current->console == NULL || length < 0) {
+        return -1;
+    }
+    console_write(current->console, buffer, length);
+    return length;
 }

@@ -16,7 +16,7 @@
 
     xdef _uart_init
     xdef _uart_isr
-    xdef _uart_tx_put
+    xdef _uart_tx_write
     xdef _uart_rts_on
     xdef _uart_rts_off
     xref _console_input
@@ -47,28 +47,38 @@ _uart_init:
 
 ;____________________________________________________________
 ;
-; int uart_tx_put(REG("d0") uint8_t c)
+; int uart_tx_write(REG("a1") const char *buffer, REG("d0") int length)
 ;
-; Put a character in the transmit buffer. Returns 1, or 0 if
-; the buffer is full. Call with interrupts disabled.
+; Copy as much of the buffer as fits into the transmit buffer and
+; start sending. Returns the number of bytes copied, 0 if the
+; transmit buffer is full. Call with interrupts disabled.
 ;____________________________________________________________
-_uart_tx_put:
+_uart_tx_write:
+    move.l d2,-(sp)
     moveq #0,d1
-    move.b tx_wr,d1
+    move.b tx_wr,d1             ; d1 = next free position
+    moveq #0,d2
+    move.b tx_rd,d2
+    sub.b d1,d2
+    subq.b #1,d2                ; d2 = free bytes: one slot always stays empty
+    cmp.l d0,d2
+    bls.s .count                ; Fewer free than wanted: copy what fits
+    move.l d0,d2
+.count:
+    move.l d2,d0                ; The result
+    beq.s .done
     lea tx_buf,a0
-    move.b d0,(a0,d1.w)         ; The slot at tx_wr is always free
-    addq.b #1,d1
-    cmp.b tx_rd,d1
-    beq.s .full                 ; Not committed: the buffer stays full
+    subq.w #1,d2
+.copy:
+    move.b (a1)+,(a0,d1.w)
+    addq.b #1,d1                ; Byte: wraps at 256 by itself
+    dbra d2,.copy
     move.b d1,tx_wr
     btst.b #IER_ETBEI_BIT,UART_BASE+UART_IER
-    bne.s .on
+    bne.s .done
     bset.b #IER_ETBEI_BIT,UART_BASE+UART_IER ; Interrupts at once if the FIFO is empty
-.on:
-    moveq #1,d0
-    rts
-.full:
-    moveq #0,d0
+.done:
+    move.l (sp)+,d2
     rts
 
 ;____________________________________________________________

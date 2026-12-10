@@ -13,7 +13,7 @@
 struct CharDevice;
 
 typedef struct {
-    void (*putc)(REG("a0") struct CharDevice *device, REG("d0") uint8_t c); /* Output, may wait for room */
+    void (*write)(REG("a0") struct CharDevice *device, REG("a1") const char *buffer, REG("d0") int length); /* Output all of it, may wait for room */
     void (*throttle)(REG("a0") struct CharDevice *device);                  /* Input nearly full: stop the sender */
     void (*unthrottle)(REG("a0") struct CharDevice *device);                /* Room again: let the sender go on */
 } CharDeviceOps;

@@ -4,23 +4,34 @@
 
 /* uart.asm */
 void uart_init(void);
-int  uart_tx_put(REG("a0") CharDevice *device, REG("d0") uint8_t c);     /* 0 if the buffer is full, interrupts off */
+int  uart_tx_write(REG("a1") const char *buffer, REG("d0") int length);  /* Bytes copied, 0 if full, interrupts off */
 void uart_rts_on(REG("a0") CharDevice *device);
 void uart_rts_off(REG("a0") CharDevice *device);
 
+#define SERIAL_WRITE_CHUNK 64   /* Most bytes copied per interrupts-off section */
+
 static WaitQueue tx_queue;      /* Tasks waiting for room in the transmit buffer */
 
-/* Only from task context: waits when the transmit buffer is full */
-static void serial_putc(REG("a0") CharDevice *device, REG("d0") uint8_t c) {
-    uint16_t sr = irq_save();   /* The interrupt must not make room between the check and wait_on */
-    while (!uart_tx_put(device, c)) {
-        wait_on(&tx_queue);
+/*
+ * Only from task context: waits when the transmit buffer is full.
+ * Copies in chunks, so that interrupts are never off for long.
+ */
+static void serial_write(REG("a0") CharDevice *device, REG("a1") const char *buffer, REG("d0") int length) {
+    while (length > 0) {
+        int chunk = length < SERIAL_WRITE_CHUNK ? length : SERIAL_WRITE_CHUNK;
+        uint16_t sr = irq_save();   /* The interrupt must not make room between the check and wait_on */
+        int copied = uart_tx_write(buffer, chunk);
+        if (copied == 0) {
+            wait_on(&tx_queue);
+        }
+        irq_restore(sr);
+        buffer += copied;
+        length -= copied;
     }
-    irq_restore(sr);
 }
 
 static const CharDeviceOps serial_ops = {
-    .putc = serial_putc,
+    .write = serial_write,
     .throttle = uart_rts_off,
     .unthrottle = uart_rts_on
 };

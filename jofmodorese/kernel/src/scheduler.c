@@ -132,13 +132,7 @@ void scheduler_start(void) {
 }
 
 void task_exit(REG("d1") int code) {
-    bios_puts("\r\nTask ");
-    bios_puts(current->name);
-    bios_puts(" exited with code ");
-    bios_put_hex32(code);
-    bios_puts("\r\n");
-
-    irq_save();                 /* Not restored, this task never runs again */
+    irq_save();                /* Not restored, this task never runs again */
     current->exit_code = code;
     current->state = TASK_ZOMBIE;
     task_yield();               /* Never returns, a zombie is never selected */

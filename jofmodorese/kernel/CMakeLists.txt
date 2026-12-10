@@ -25,6 +25,7 @@ set(C_SOURCES
     src/kstring.c
     src/panic.c
     src/wait_queue.c
+    src/mutex.c
     src/input.c
     src/console.c
     src/devices/serial.c

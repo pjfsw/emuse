@@ -19,12 +19,9 @@ static void read_line(char *line) {
         if (c == 8 || c == 127) {
             if (len > 0) {
                 len--;
-                sysputc(8);     /* Back, overwrite with a space, back again */
-                sysputc(' ');
-                sysputc(8);
+                syswrite(STDOUT_FILENO, "\b \b", 3);    /* Back, overwrite with a space, back again */
             }
         } else if (c == '\r') {
-            sysputc('\r');
             sysputc('\n');
             line[len] = '\0';
             return;
@@ -73,24 +70,24 @@ void ps(void) {
     TaskInfo list[PS_CAPACITY];
     int n = systasklist(list, PS_CAPACITY);
     int shown = n < PS_CAPACITY ? n : PS_CAPACITY;
-    sysputs(" ID  STATE     NAME\r\n");
+    sysputs(" ID  STATE     NAME\n");
     for (int i = 0; i < shown; i++) {
         put_uint(list[i].id, 3);
         sysputs("  ");
         put_padded(list[i].state <= TASK_ZOMBIE ? state_names[list[i].state] : "?", 10);
         sysputs(list[i].name);
-        sysputs("\r\n");
+        sysputs("\n");
     }
     if (n > shown) {
         sysputs("... ");
         put_uint(n - shown, 0);
-        sysputs(" more\r\n");
+        sysputs(" more\n");
     }
 }
 
 int shell_main(void) {
     char line[LINE_LENGTH];
-    sysputs("Shell V0.01\r\n");
+    sysputs("Shell V0.01\n");
     while (true) {
         sysputc('%');           /* Prompt */
         sysputc(' ');
@@ -101,7 +98,7 @@ int shell_main(void) {
         if (!strcmp("ps",line)) {
             ps();
         } else {
-            sysputs("The command you entered is not known\r\n");
+            sysputs("The command you entered is not known\n");
         }
         /* Commands go here */
     }
