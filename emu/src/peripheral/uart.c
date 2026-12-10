@@ -24,6 +24,15 @@ static const int LSR_TEMT = 0x40;
 
 static const int MCR_RTS = 2;
 
+static const int IER_ERBI = 0x01;
+static const int IER_ETBEI = 0x02;
+
+static const int IIR_NO_INTERRUPT = 0x01;
+static const int IIR_THRE = 0x02;
+static const int IIR_RX_DATA = 0x04;
+static const int IIR_RX_TIMEOUT = 0x0c;
+static const int IIR_FIFOS_ENABLED = 0xc0;
+
 #define UART_FIFO_SIZE 16
 #define UART_FIFO_SIZE_MASK (UART_FIFO_SIZE-1)
 
@@ -44,6 +53,9 @@ struct Uart {
     Fifo rfifo;
     Fifo tfifo;
     int32_t sendTimer;
+    uint8_t txShift;        /* Transmitter shift register: the byte being sent */
+    bool txShifting;
+    bool thrIntPending;     /* THRE interrupt, cleared by writing THR or reading it from IIR */
     int32_t recvTimer;
     uint8_t ier;
     uint8_t lcr;
@@ -183,8 +195,12 @@ static void writeByteToUart(Uart *uart, uint8_t offset, uint8_t byte) {
     if (offset == THR) {
         // transmit 
         transmitByte(uart, byte);
+        uart->thrIntPending = false;
     } else if (offset == IER) {
         uart->ier = byte;
+        if ((byte & IER_ETBEI) && fifoIsEmpty(&uart->tfifo)) {
+            uart->thrIntPending = true;     /* Enabling with an empty FIFO interrupts at once */
+        }
         //printf("IER = %02x\n", byte);
     } else if (offset == LCR) {
         uart->lcr = byte;
@@ -224,10 +240,41 @@ static uint8_t receiveByte(Uart *uart) {
     return 0;
 }
 
+/* The highest priority pending interrupt among the enabled ones */
+static uint8_t interruptId(Uart *uart) {
+    if (uart->ier & IER_ERBI) {
+        if (!uart->fifo_enabled) {
+            if (!fifoIsEmpty(&uart->rfifo)) {
+                return IIR_RX_DATA;
+            }
+        } else if (uart->rfifo.count >= uart->fifo_trigger) {
+            return IIR_RX_DATA;
+        } else if (uart->rfifo.count > 0 && uart->rxTimeout <= 0) {
+            return IIR_RX_TIMEOUT;
+        }
+    }
+    if ((uart->ier & IER_ETBEI) && uart->thrIntPending) {
+        return IIR_THRE;
+    }
+    return IIR_NO_INTERRUPT;
+}
+
+static uint8_t readIir(Uart *uart) {
+    uint8_t id = interruptId(uart);
+    if (id == IIR_THRE) {
+        uart->thrIntPending = false;    /* Reading IIR clears a reported THRE interrupt */
+    }
+    return id | (uart->fifo_enabled ? IIR_FIFOS_ENABLED : 0);
+}
+
 static uint8_t readByteFromUart(Uart *uart, uint8_t offset) {
     offset = offset & (uartMaxAddress - 1);
     if (offset == RBR) {
         return receiveByte(uart);
+    } else if (offset == IER) {
+        return uart->ier & 0x0f;
+    } else if (offset == IIR) {
+        return readIir(uart);
     } else if (offset == LSR) {
         return uart->lsr;
     } else if (offset == SCR) {
@@ -258,25 +305,33 @@ void uartReset(void *userdata) {
     uart->iir = 1;
     uart->lcr = 0;
     uart->lsr = 0x60;    
+    uart->txShifting = false;
+    uart->thrIntPending = false;
+    uart->sendTimer = 0;
     updateDlab(uart);
 }
 
+/*
+ * As in the 16C550, a byte moves from the FIFO to the shift register when
+ * the transmitter is free, so the FIFO is empty (THRE) while the last byte
+ * is still being sent, and TEMT is set only when that byte is done.
+ */
 static void handleTxFifo(Uart *uart, int clocks) {
-    if (fifoIsEmpty(&uart->tfifo)) {
-        uart->sendTimer = 0;
-        return;
-    }
-    if (uart->sendTimer <= 0) {
-        uart->sendTimer += uart->ticksPerCharacter;
-    } else {
+    if (uart->txShifting) {
         uart->sendTimer -= clocks;
-        if (uart->sendTimer <= 0) {
-            uint8_t byte;
-            if (fifoRead(&uart->tfifo, &byte)) {
-                ptsWriteByte(uart->pts, byte);
-            } else {
-                printf("TX BUG! This is not supposed to happen\n");
-            }
+        if (uart->sendTimer > 0) {
+            return;
+        }
+        ptsWriteByte(uart->pts, uart->txShift);
+        uart->txShifting = false;
+    } else {
+        uart->sendTimer = 0;
+    }
+    if (fifoRead(&uart->tfifo, &uart->txShift)) {
+        uart->txShifting = true;
+        uart->sendTimer += uart->ticksPerCharacter;  /* Keeps the overshoot of the previous byte */
+        if (fifoIsEmpty(&uart->tfifo)) {
+            uart->thrIntPending = true;
         }
     }
 }
@@ -308,12 +363,11 @@ static void handleRxFifo(Uart *uart, int clocks) {
 static void handleStatusRegisters(Uart *uart) {
     uart->lsr &= ~(LSR_TEMT | LSR_THRE | LSR_DR);
     
-    if (!fifoIsFull(&uart->tfifo)) {
-        uart->lsr |= LSR_THRE;
-        // TODO not entirely accurate, should immediately poll fifo to a "shift register" and time that
-    }
     if (fifoIsEmpty(&uart->tfifo)) {
-        uart->lsr |= LSR_TEMT;
+        uart->lsr |= LSR_THRE;
+        if (!uart->txShifting) {
+            uart->lsr |= LSR_TEMT;
+        }
     }
     if (!fifoIsEmpty(&uart->rfifo)) {
         uart->lsr |= LSR_DR;
@@ -329,13 +383,5 @@ void uartClock(void *userdata, int clocks) {
 
 bool uartIsInterrupt(void *userdata) {
     Uart *uart = (Uart*)userdata;    
-
-    if ((uart->ier & 0x01) == 0)
-        return false;
-
-    if (!uart->fifo_enabled) {
-        return !fifoIsEmpty(&uart->rfifo);
-    }
-
-    return (uart->rfifo.count > 0 && (uart->rxTimeout <= 0)) || uart->rfifo.count >= uart->fifo_trigger; 
+    return interruptId(uart) != IIR_NO_INTERRUPT;
 }

@@ -123,6 +123,10 @@ void ptsWriteByte(PtsHandler *pts, uint8_t data) {
 }
 
 bool ptsIsByteAvailable(PtsHandler *pts) {
+    /* RTS deasserted: the sender has stopped, bytes already buffered here wait */
+    if (!pts->reader.rts) {
+        return false;
+    }
     uint8_t diff = pts->reader.write_ptr - pts->reader.read_ptr;
     if (diff > 0) {
         return true;
