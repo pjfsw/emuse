@@ -13,8 +13,13 @@ void console_input(REG("a0") Console *con, REG("d0") uint8_t c) {
     }
 }
 
-int console_getc(Console *con) {
-    int c = input_getc(&con->input);
+int console_read(Console *con, char *buffer, int length) {
+    int count = input_read(&con->input, (uint8_t *)buffer, length);
+    for (int i = 0; i < count; i++) {
+        if (buffer[i] == '\r') {
+            buffer[i] = '\n';      /* Enter sends '\r', programs see '\n' */
+        }
+    }
     if (con->throttled) {
         uint16_t sr = irq_save();   /* console_input must not throttle in between */
         if (con->throttled && input_count(&con->input) < CONSOLE_UNTHROTTLE) {
@@ -23,7 +28,7 @@ int console_getc(Console *con) {
         }
         irq_restore(sr);
     }
-    return c;
+    return count;
 }
 
 static const char newline[] = "\r\n";
@@ -56,11 +61,14 @@ Console *console_default(void) {
     return default_console;
 }
 
-int k_getc(void) {
-    if (current->console == NULL) {
-        return -1;              /* The task has no console */
+int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
+    if (fd != STDIN || current->console == NULL || length < 0) {
+        return -1;
     }
-    return console_getc(current->console);
+    if (length == 0) {
+        return 0;               /* Do not wait for nothing */
+    }
+    return console_read(current->console, buffer, length);
 }
 
 int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length) {

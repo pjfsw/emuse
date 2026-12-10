@@ -13,7 +13,7 @@ typedef void (*Syscall)(void);       /* Each function takes its own registers */
 const Syscall syscall_table[] = {
     [SYS_EXIT] = (Syscall)task_exit,
     [SYS_SLEEP] = (Syscall)task_sleep,
-    [SYS_GETC] = (Syscall)k_getc,
+    [SYS_READ] = (Syscall)k_read,
     [SYS_TASKLIST] = (Syscall)task_list,
     [SYS_WRITE] = (Syscall)k_write,
 };

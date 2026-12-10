@@ -27,8 +27,12 @@ typedef struct Console {
 /* A character has been received, called by the driver from its interrupt */
 void console_input(REG("a0") Console *con, REG("d0") uint8_t c);
 
-/* Wait for a character, returns 0-255. Only from task context */
-int console_getc(Console *con);
+/*
+ * Wait until there is input, then read what is available, up to length
+ * characters. Enter ('\r') is read as '\n'. Returns the number read.
+ * Only from task context
+ */
+int console_read(Console *con, char *buffer, int length);
 
 /*
  * Output through the driver, '\n' is sent as "\r\n". The whole buffer
@@ -41,8 +45,13 @@ void console_write(Console *con, const char *buffer, int length);
 void console_set_default(Console *con);
 Console *console_default(void);
 
-// The SYS_GETC system call: console_getc on the console of the current task
-int k_getc(void);
+/*
+ * The SYS_READ system call: read up to length bytes from file
+ * descriptor fd, waiting until at least one is there. For now only
+ * STDIN, the console of the task. Returns the number read, or -1 for
+ * another fd or no console.
+ */
+int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length);
 
 /*
  * The SYS_WRITE system call: write length bytes to file descriptor fd.

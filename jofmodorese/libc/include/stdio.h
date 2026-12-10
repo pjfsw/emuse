@@ -3,6 +3,12 @@
 
 #define EOF (-1)
 
+/*
+ * Wait for a character from standard input. Enter is read as '\n'.
+ * Returns it as an unsigned char, or EOF
+ */
+int getchar(void);
+
 /* Write c to standard output. Returns c as an unsigned char, or EOF */
 int putchar(int c);
 

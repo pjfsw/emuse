@@ -9,7 +9,7 @@
  */
 #define SYS_EXIT    0
 #define SYS_SLEEP   1
-#define SYS_GETC    2
+#define SYS_READ    2
 #define SYS_TASKLIST 3
 #define SYS_WRITE   4
 
@@ -36,8 +36,10 @@ INLINE_ASM("\ttrap\t#0");
 // Sleep for at least ms milliseconds (rounded up to whole timer ticks)
 #define syssleep(ms) syscall1(SYS_SLEEP,(ms))
 
-// Wait for a key, returns 0-255 (-1 if the task has no input)
-#define sysgetc() syscall0(SYS_GETC)
+// Read up to length bytes from fd (STDIN for now) into buffer. Waits
+// until there is at least one, then returns what is available. Enter
+// is read as '\n'. Returns the number read, or -1 on error.
+#define sysread(fd, buffer, length) syscall3(SYS_READ,(fd),(void *)(buffer),(length))
 
 // Copy information about up to capacity tasks into buf (TaskInfo, see
 // taskinfo.h). Returns the total number of tasks, which can be more

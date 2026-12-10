@@ -21,13 +21,13 @@ static void print(const char *s) {
 static void read_line(char *line) {
     int len = 0;
     while (true) {
-        int c = sysgetc();
+        int c = getchar();
         if (c == 8 || c == 127) {
             if (len > 0) {
                 len--;
                 syswrite(STDOUT, "\b \b", 3);    /* Back, overwrite with a space, back again */
             }
-        } else if (c == '\r') {
+        } else if (c == '\n') {
             putchar('\n');
             line[len] = '\0';
             return;

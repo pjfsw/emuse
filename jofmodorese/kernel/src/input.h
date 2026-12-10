@@ -23,7 +23,10 @@ typedef struct Input {
 /* Add a character and wake the task that has waited longest, from interrupts */
 void input_add(REG("a0") Input *input, REG("d0") uint8_t c);
 
-/* Wait for a character, returns 0-255. Only from task context */
-int input_getc(Input *input);
+/*
+ * Wait until there is at least one character, then copy the available
+ * ones, up to length. Returns the number copied. Only from task context
+ */
+int input_read(Input *input, uint8_t *buffer, int length);
 
 #endif

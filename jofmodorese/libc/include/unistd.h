@@ -19,4 +19,12 @@ typedef int ssize_t;            /* A byte count, or -1 for an error */
  */
 ssize_t write(int fd, const void *buffer, size_t count);
 
+/*
+ * Read up to count bytes from the file descriptor fd into buffer. For
+ * now only STDIN_FILENO, the task's console: waits until at least one
+ * byte is there, then returns what is available. Enter is read as
+ * '\n'. Returns the number read, or -1 on error.
+ */
+ssize_t read(int fd, void *buffer, size_t count);
+
 #endif

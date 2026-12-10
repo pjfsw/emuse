@@ -20,13 +20,16 @@ void input_add(REG("a0") Input *input, REG("d0") uint8_t c) {
     }
 }
 
-int input_getc(Input *input) {
+int input_read(Input *input, uint8_t *buffer, int length) {
+    int count = 0;
     uint16_t sr = irq_save();   /* No character may arrive between the check and wait_on */
     while (is_empty(input)) {
         wait_on(&input->queue);
     }
-    int c = input->buffer[input->rd++];
+    while (count < length && !is_empty(input)) {
+        buffer[count++] = input->buffer[input->rd++];
+    }
     irq_restore(sr);
-    return c;
+    return count;
 }
 
