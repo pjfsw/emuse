@@ -16,7 +16,7 @@
 #define STACK_MAGIC     0xDEADBEEF
 #define STASK_INITIAL_SR 0x2200  // Supervisor mode, interrupt mask 2 (see isr_configure)
 #define UTASK_INITIAL_SR 0x0200  // User mode
-#define SAVED_REGS      15      /* d0-d7/a0-a6, see context.asm */
+#define SAVED_REGS      15      /* d0-d7/a0-a6, see scheduler_arch.asm */
 
 Task *current;
 static Task *idle;
@@ -27,7 +27,7 @@ static Task tasks[MAX_TASKS];
 static uint32_t stacks[MAX_TASKS][TASK_STACK_SIZE / 4];
 static uint32_t user_stacks[MAX_TASKS][USER_STACK_SIZE / 4];
 
-/* Restore the context of current and run it (context.asm) */
+/* Restore the context of current and run it (scheduler_arch.asm) */
 void task_run_first(void);
 
 /* Runs when no other task is ready, a woken task takes over at once */
@@ -186,7 +186,7 @@ void wake_up_next(WaitQueue *queue) {
 
 /*
  * Create a task with a stack prepared as if it had been switched out
- * (the context layout of context.asm):
+ * (the context layout of scheduler_arch.asm):
  *
  *   high address: task_return return address when entry returns
  *                 entry       PC  \ exception frame used by rte

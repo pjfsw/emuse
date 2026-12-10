@@ -11,7 +11,7 @@
 Console *serial_init(void);
 
 /* The UART interrupt handler (uart.asm) */
-void uart_isr();
+void uart_isr(void);
 
 /* Called by uart_isr when there is room in the transmit buffer */
 void serial_tx_space(void);

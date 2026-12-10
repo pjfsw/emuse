@@ -12,8 +12,8 @@
 struct Console;
 
 typedef struct Task {
-    uint32_t     ssp;         /* MUST be first: saved stack pointer, offset 0 in context.asm */
-    uint32_t     usp;         /* MUST be second: saved user stack pointer, offset 4 in context.asm */
+    uint32_t     ssp;         /* MUST be first: saved stack pointer, offset 0 in scheduler_arch.asm */
+    uint32_t     usp;         /* MUST be second: saved user stack pointer, offset 4 in scheduler_arch.asm */
     struct Task *next;        /* Ready queue / wait queue link */
     TaskState    state;       
     uint8_t      priority;

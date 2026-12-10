@@ -10,14 +10,17 @@
 ;           SR            (word)
 ;           PC            (longword)
 ;
-; task_t.ssp (offset 0) holds the saved stack pointer and
-; task_t.usp (offset 4) the saved user stack pointer. The first
-; context of a new task is built by task_create (task.c).
+; Task.ssp (offset 0) holds the saved stack pointer and
+; Task.usp (offset 4) the saved user stack pointer. The first
+; context of a new task is built by schedule_task (scheduler.c).
 ;
-; The context is saved by two kinds of entry, which can be mixed
+; The context is saved by three kinds of entry, which can be mixed
 ; freely since they leave the same layout:
-;   task_yield  voluntary, called by the task
-;   timer_isr   involuntary, when the time slice is used up
+;   task_yield                voluntary, called by the task
+;   scheduler_isr             involuntary, the timer: time slice used
+;                             up or a more important task ready
+;   scheduler_interrupt_exit  involuntary, an interrupt woke a more
+;                             important task
 ;____________________________________________________________
     include "hardware.i"
 
@@ -35,8 +38,8 @@
     xref _scheduler_tick    
     xref _need_reschedule
 
-TASK_SSP equ 0                  ; Offset of ssp in task_t
-TASK_USP equ 4                  ; Offset of usp in task_t
+TASK_SSP equ 0                  ; Offset of ssp in Task
+TASK_USP equ 4                  ; Offset of usp in Task
 SAVED_SR equ 15*4               ; Offset of the stacked SR after SaveRegisters
 SR_MASK  equ $0700              ; Interrupt mask bits of SR
 TIMER_MASK equ $0300            ; Mask that blocks the timer (level 3)

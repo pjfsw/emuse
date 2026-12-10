@@ -7,7 +7,7 @@
 #include "wait_queue.h"
 
 
-/* Currently running task (also used by context.asm) */
+/* Currently running task (also used by scheduler_arch.asm) */
 extern Task *current;
 
 /*
@@ -17,11 +17,11 @@ extern Task *current;
  */
 void scheduler_start(void);
 
-/* Give up the CPU to the next ready task (context.asm) */
+/* Give up the CPU to the next ready task (scheduler_arch.asm) */
 void task_yield(void);
 
 /*
- * Called from the timer interrupt (context.asm) on every tick.
+ * Called from the timer interrupt (scheduler_arch.asm) on every tick.
  * Counts the ticks and returns non-zero when the current task
  * should be switched out (time slice used up, or a more important
  * task is ready).
@@ -30,7 +30,7 @@ int scheduler_tick(void);
 
 /*
  * Select the next task to run and make it current. Called from
- * context.asm with interrupts disabled, after the context of the
+ * scheduler_arch.asm with interrupts disabled, after the context of the
  * current task has been saved.
  */
 void scheduler_next(void);
