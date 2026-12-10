@@ -1,7 +1,6 @@
 #include "console.h"
 #include "scheduler.h"
 #include "irq.h"
-#include "kstring.h"
 #include "syscall.h"
 
 static Console *default_console;
@@ -49,15 +48,6 @@ void console_write(Console *con, const char *buffer, int length) {
     mutex_unlock(&con->write_lock);
 }
 
-void console_putc(Console *con, uint8_t c) {
-    char character = c;
-    console_write(con, &character, 1);
-}
-
-void console_puts(Console *con, const char *s) {
-    console_write(con, s, kstrlen(s));
-}
-
 void console_set_default(Console *con) {
     default_console = con;
 }
@@ -73,22 +63,8 @@ int k_getc(void) {
     return console_getc(current->console);
 }
 
-void k_putc(REG("d1") int c) {
-    if (current->console == NULL) {
-        return;                 /* No console: drop it */
-    }
-    console_putc(current->console, c);
-}
-
-void k_puts(REG("d1") const char *s) {
-    if (current->console == NULL) {
-        return;                 /* No console: drop it */
-    }
-    console_puts(current->console, s);
-}
-
 int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length) {
-    if ((fd != STDOUT_FILENO && fd != STDERR_FILENO) || current->console == NULL || length < 0) {
+    if ((fd != STDOUT && fd != STDERR) || current->console == NULL || length < 0) {
         return -1;
     }
     console_write(current->console, buffer, length);

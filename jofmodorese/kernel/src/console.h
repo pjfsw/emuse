@@ -36,8 +36,6 @@ int console_getc(Console *con);
  * context: waits when the driver has no room.
  */
 void console_write(Console *con, const char *buffer, int length);
-void console_putc(Console *con, uint8_t c);
-void console_puts(Console *con, const char *s);
 
 /* The console of tasks created by the kernel itself (no parent task) */
 void console_set_default(Console *con);
@@ -46,15 +44,9 @@ Console *console_default(void);
 // The SYS_GETC system call: console_getc on the console of the current task
 int k_getc(void);
 
-// Put a char on the tasks console. Ignored if no console attached
-void k_putc(REG("d1") int c);
-
-// Put a string on the tasks console. Ignored if no console attached
-void k_puts(REG("d1") const char *s);
-
 /*
  * The SYS_WRITE system call: write length bytes to file descriptor fd.
- * For now only STDOUT_FILENO and STDERR_FILENO, both the console of
+ * For now only STDOUT and STDERR, both the console of
  * the task. Returns length, or -1 for another fd or no console.
  */
 int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length);

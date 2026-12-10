@@ -32,6 +32,8 @@ set(C_SOURCES
     src/apps/shell.c
     #src/apps/tasktest.c
     ../libc/src/string.c
+    ../libc/src/stdio.c
+    ../libc/src/unistd.c
 )
 
 set(ROOT_ASM_INCLUDE

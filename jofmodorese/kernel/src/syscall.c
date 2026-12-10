@@ -14,8 +14,6 @@ const Syscall syscall_table[] = {
     [SYS_EXIT] = (Syscall)task_exit,
     [SYS_SLEEP] = (Syscall)task_sleep,
     [SYS_GETC] = (Syscall)k_getc,
-    [SYS_PUTC] = (Syscall)k_putc,
-    [SYS_PUTS] = (Syscall)k_puts,
     [SYS_TASKLIST] = (Syscall)task_list,
     [SYS_WRITE] = (Syscall)k_write,
 };

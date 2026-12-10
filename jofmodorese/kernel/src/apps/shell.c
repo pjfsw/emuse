@@ -3,9 +3,15 @@
 #include "types.h"
 #include "syscall.h"
 #include "string.h"
+#include "stdio.h"
 #include "taskinfo.h"
 
 #define LINE_LENGTH 64          /* Including terminator */
+
+/* Print s, without the newline that puts adds */
+static void print(const char *s) {
+    syswrite(STDOUT, s, strlen(s));
+}
 
 /*
  * Read a line into line, echoing as it is typed. Backspace (8 or 127)
@@ -19,15 +25,15 @@ static void read_line(char *line) {
         if (c == 8 || c == 127) {
             if (len > 0) {
                 len--;
-                syswrite(STDOUT_FILENO, "\b \b", 3);    /* Back, overwrite with a space, back again */
+                syswrite(STDOUT, "\b \b", 3);    /* Back, overwrite with a space, back again */
             }
         } else if (c == '\r') {
-            sysputc('\n');
+            putchar('\n');
             line[len] = '\0';
             return;
         } else if (c >= ' ' && c < 127 && len < LINE_LENGTH - 1) {
             line[len++] = c;
-            sysputc(c);
+            putchar(c);
         }
     }
 }
@@ -45,9 +51,9 @@ static const char *state_names[] = {
 
 /* Print s, padded with spaces to at least width characters */
 static void put_padded(const char *s, int width) {
-    sysputs(s);
+    print(s);
     for (int n = strlen(s); n < width; n++) {
-        sysputc(' ');
+        putchar(' ');
     }
 }
 
@@ -61,36 +67,34 @@ static void put_uint(unsigned int n, int width) {
         n /= 10;
     } while (n != 0);
     for (int len = sizeof(digits) - 1 - i; len < width; len++) {
-        sysputc(' ');
+        putchar(' ');
     }
-    sysputs(&digits[i]);
+    print(&digits[i]);
 }
 
 void ps(void) {
     TaskInfo list[PS_CAPACITY];
     int n = systasklist(list, PS_CAPACITY);
     int shown = n < PS_CAPACITY ? n : PS_CAPACITY;
-    sysputs(" ID  STATE     NAME\n");
+    puts(" ID  STATE     NAME");
     for (int i = 0; i < shown; i++) {
         put_uint(list[i].id, 3);
-        sysputs("  ");
+        print("  ");
         put_padded(list[i].state <= TASK_ZOMBIE ? state_names[list[i].state] : "?", 10);
-        sysputs(list[i].name);
-        sysputs("\n");
+        puts(list[i].name);
     }
     if (n > shown) {
-        sysputs("... ");
+        print("... ");
         put_uint(n - shown, 0);
-        sysputs(" more\n");
+        puts(" more");
     }
 }
 
 int shell_main(void) {
     char line[LINE_LENGTH];
-    sysputs("Shell V0.01\n");
+    puts("Shell V0.01");
     while (true) {
-        sysputc('%');           /* Prompt */
-        sysputc(' ');
+        print("$ ");            /* Prompt */
         read_line(line);
         if (line[0] == '\0') {
             continue;           /* Empty line: just a new prompt */
@@ -98,7 +102,7 @@ int shell_main(void) {
         if (!strcmp("ps",line)) {
             ps();
         } else {
-            sysputs("The command you entered is not known\n");
+            puts("The command you entered is not known");
         }
         /* Commands go here */
     }

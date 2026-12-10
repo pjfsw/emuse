@@ -10,15 +10,13 @@
 #define SYS_EXIT    0
 #define SYS_SLEEP   1
 #define SYS_GETC    2
-#define SYS_PUTC    3
-#define SYS_PUTS    4
-#define SYS_TASKLIST 5
-#define SYS_WRITE   6
+#define SYS_TASKLIST 3
+#define SYS_WRITE   4
 
 /* File descriptors. For now only these, without open/close */
-#define STDIN_FILENO    0
-#define STDOUT_FILENO   1
-#define STDERR_FILENO   2
+#define STDIN   0
+#define STDOUT  1
+#define STDERR  2
 
 REG("d0") int syscall0(REG("d0") int nr)
 INLINE_ASM("\ttrap\t#0");
@@ -41,18 +39,12 @@ INLINE_ASM("\ttrap\t#0");
 // Wait for a key, returns 0-255 (-1 if the task has no input)
 #define sysgetc() syscall0(SYS_GETC)
 
-// Print a character on the task's console
-#define sysputc(c) syscall1(SYS_PUTC,(c))
-
-// Print a string on the task's console
-#define sysputs(s) syscall1(SYS_PUTS,(int)(s))
-
 // Copy information about up to capacity tasks into buf (TaskInfo, see
 // taskinfo.h). Returns the total number of tasks, which can be more
 // than capacity: then only the first capacity were copied.
 #define systasklist(buf, capacity) syscall2(SYS_TASKLIST,(capacity),(buf))
 
-// Write length bytes to fd (STDOUT_FILENO or STDERR_FILENO for now),
+// Write length bytes to fd (STDOUT or STDERR for now),
 // '\n' becomes "\r\n". Not mixed with other tasks' output. Returns
 // length, or -1 on error.
 #define syswrite(fd, buffer, length) syscall3(SYS_WRITE,(fd),(void *)(buffer),(length))
