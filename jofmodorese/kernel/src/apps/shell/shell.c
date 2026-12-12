@@ -11,7 +11,7 @@
 
 typedef struct {
     const char *name;
-    void (*run)(void);
+    void (*run)(const char *arguments);    // The rest of the line after the name, "" if none
 } Command;
 
 // The built-in commands. A new command is a file of its own, a
@@ -21,6 +21,7 @@ static const Command commands[] = {
     { "memtest", command_memtest },
     { "free",    command_free },
     { "process", command_process },
+    { "read",    command_read },
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
@@ -54,7 +55,7 @@ int exiting_task(void) {
     return 0;
 }
 
-void command_process(void) {
+void command_process(const char *arguments) {
     int pid = sysspawn("exiting", exiting_task);
     if (pid < 0) {
         puts("No free task slot");
@@ -66,11 +67,24 @@ void command_process(void) {
 }
 
 
-/* Run the command called name. Returns false if there is none */
-static bool run_command(const char *name) {
+/*
+ * Run the command named by the first word of line, with the rest of the
+ * line as its arguments. Returns false if there is no such command.
+ */
+static bool run_command(char *line) {
+    char *arguments = line;
+    while ((*arguments != '\0') && (*arguments != ' ')) {
+        arguments++;
+    }
+    if (*arguments == ' ') {
+        *arguments++ = '\0';       // Ends the name
+        while (*arguments == ' ') {
+            arguments++;
+        }
+    }
     for (unsigned int i = 0; i < COMMAND_COUNT; i++) {
-        if (strcmp(commands[i].name, name) == 0) {
-            commands[i].run();
+        if (strcmp(commands[i].name, line) == 0) {
+            commands[i].run(arguments);
             return true;
         }
     }
