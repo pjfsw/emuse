@@ -12,4 +12,5 @@ void command_memtest(void);
 /* free: show how much of the heap is used and free */
 void command_free(void);
 
+void command_process(void);
 #endif

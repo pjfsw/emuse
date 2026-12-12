@@ -15,6 +15,7 @@
 #define SYS_MALLOC  5
 #define SYS_FREE    6
 #define SYS_MEMORY_INFO 7
+#define SYS_SPAWN   8
 
 /* File descriptors. For now only these, without open/close */
 #define STDIN   0
@@ -63,5 +64,10 @@ INLINE_ASM("\ttrap\t#0");
 // Fill in info (MemoryInfo, see memory_info.h) with the state of the
 // heap. Returns 0, or -1 on error.
 #define sysmemoryinfo(info) syscall1(SYS_MEMORY_INFO,(int)(info))
+
+// Start entry (a function int entry(void)) as a new user task called
+// name, at normal priority. Its return value becomes its exit code.
+// Returns its pid, or -1 if there is no free slot.
+#define sysspawn(name, entry) syscall2(SYS_SPAWN,(int)(entry),(void *)(name))
 
 #endif

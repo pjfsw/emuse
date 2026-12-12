@@ -20,6 +20,7 @@ static const Command commands[] = {
     { "ps",      command_ps },
     { "memtest", command_memtest },
     { "free",    command_free },
+    { "process", command_process },
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
@@ -49,6 +50,22 @@ static void read_line(char *line) {
     }
 }
 
+int exiting_task(void) {
+    return 0;
+}
+
+void command_process(void) {
+    int pid = sysspawn("exiting", exiting_task);
+    if (pid < 0) {
+        puts("No free task slot");
+        return;
+    }
+    print("Started pid ");
+    put_uint(pid, 0);
+    putchar('\n');
+}
+
+
 /* Run the command called name. Returns false if there is none */
 static bool run_command(const char *name) {
     for (unsigned int i = 0; i < COMMAND_COUNT; i++) {
@@ -76,3 +93,4 @@ int shell_main(void) {
     }
     return 0;
 }
+

@@ -202,6 +202,34 @@ void wake_up_next(WaitQueue *queue) {
  * A slot is reused when its task has exited (TASK_ZOMBIE). The
  * exit code is lost then, until there is a wait() to collect it.
  */
+/* True if a task, zombies included, has this pid. Interrupts disabled */
+static bool pid_in_use(uint16_t pid) {
+    for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
+        if ((t->state != TASK_FREE) && (t->id == pid)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
+ * The next pid from a running counter, skipping pids that tasks still
+ * have after the counter has wrapped around. 0 is never handed out: it
+ * means the kernel. Interrupts disabled.
+ */
+static uint16_t allocate_pid(void) {
+    static uint16_t next_pid = 1;
+    while (true) {
+        uint16_t pid = next_pid++;
+        if (next_pid == 0) {    // Wrapped around
+            next_pid = 1;
+        }
+        if (!pid_in_use(pid)) {
+            return pid;
+        }
+    }
+}
+
 static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_sr) {
     uint16_t sr = irq_save();   /* The scheduler must not see a half created task */
     for (int i = 0; i < MAX_TASKS; i++) {
@@ -234,7 +262,7 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         t->priority = PRIORITY_NORMAL;
         t->base_priority = PRIORITY_NORMAL;
         make_ready(t);
-        t->id = i;
+        t->id = allocate_pid();
         t->wake_tick = 0;
         t->exit_code = 0;
         t->console = current != NULL ? current->console : console_default();
@@ -254,6 +282,14 @@ Task *schedule_stask(const char *name, TaskEntry entry) {
 
 Task *schedule_utask(const char *name, TaskEntry entry) {
     return schedule_task(name, entry, UTASK_INITIAL_SR);
+}
+
+int task_spawn(REG("d1") TaskEntry entry, REG("a1") const char *name) {
+    Task *task = schedule_utask(name, entry);
+    if (task == NULL) {
+        return -1;
+    }
+    return task->id;
 }
 
 void task_set_priority(Task *task, uint8_t priority) {

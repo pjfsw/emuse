@@ -19,6 +19,7 @@ const Syscall syscall_table[] = {
     [SYS_WRITE] = (Syscall)k_write,
     [SYS_MALLOC] = (Syscall)k_malloc,
     [SYS_FREE] = (Syscall)k_free,
-    [SYS_MEMORY_INFO] = (Syscall)k_memory_info
+    [SYS_MEMORY_INFO] = (Syscall)k_memory_info,
+    [SYS_SPAWN] = (Syscall)task_spawn
 };
 const uint32_t syscall_count = sizeof(syscall_table) / sizeof(syscall_table[0]);

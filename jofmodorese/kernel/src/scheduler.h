@@ -100,6 +100,12 @@ void task_return(REG("d0") int code);
  */
 int task_list(REG("d1") int capacity, REG("a1") TaskInfo *buf);
 
+/*
+ * The SYS_SPAWN system call: start entry as a new user task called
+ * name. Returns its pid, or -1 if there is no free slot.
+ */
+int task_spawn(REG("d1") TaskEntry entry, REG("a1") const char *name);
+
 // THe handler of scheduler traps 
 void scheduler_trap_handler(void);
 
