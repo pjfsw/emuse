@@ -5,10 +5,6 @@
 
 #define RESERVED_BIOS_STACK_SIZE 4096
 
-static void *heap;
-static size_t heap_size;
-static Mutex lock;
-
 #define BLOCK_USED 0xA110
 #define BLOCK_FREE 0xF4EE
 
@@ -18,7 +14,11 @@ typedef struct {
     uint16_t magic;
 } MemBlock;
 
-/* Rounds down to a multiple of the header size (a power of two) */
+static MemBlock *heap;
+static size_t heap_size;
+static Mutex lock;
+
+// Rounds down to a multiple of the header size (a power of two)
 static const size_t size_mask = ~(sizeof(MemBlock) - 1);
 
 /* The block that starts the given number of bytes after this one */
@@ -46,15 +46,20 @@ void *k_malloc(REG("d1") size_t size) {
     if ((size == 0) || (size >= heap_size)) {
         return NULL;
     }
-    mutex_lock(&lock);
-
     size_t needed_size = (size + (sizeof(MemBlock)<<1) - 1) & size_mask;
     size_t best_size = 0xffffffff;
     MemBlock *block = heap;
     MemBlock *end = advance_block(heap, heap_size);
     MemBlock *candidate = NULL;
+    mutex_lock(&lock);
     while (block < end) {
         if (block->magic == BLOCK_FREE) {
+            MemBlock *next = advance_block(block, block->size);
+            while ((next < end) && (next->magic == BLOCK_FREE)) {
+                block->size += next->size;
+                next = advance_block(next, next->size);
+            }
+
             if (block->size == needed_size) {
                 candidate = block;
                 break;
@@ -81,10 +86,22 @@ void *k_malloc(REG("d1") size_t size) {
 }
 
 void k_free(REG("d1") void *addr) {
+    if (addr == NULL) {                         // free(NULL) does nothing, as in standard C
+        return;
+    }
+    MemBlock *block = (MemBlock *)addr - 1;     // The header is right before the user's memory
+    MemBlock *end = advance_block(heap, heap_size);
+    if ((block < heap) || (block >= end)) {    // Not inside the heap
+        return;
+    }
+    if (((uint32_t)addr & (sizeof(MemBlock) - 1)) != 0) {   // Every block is a multiple of the header size
+        return;
+    }
+
     mutex_lock(&lock);
-    bios_puts("Free called for address: ");
-    bios_put_hex32((uint32_t)addr);
-    bios_puts("\r\n");
+    if (block->magic == BLOCK_USED) { // TODO check owner pid as well
+        set_free_block(block, block->size);
+    }
     mutex_unlock(&lock);
 }
 
