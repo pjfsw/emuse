@@ -11,11 +11,11 @@
 extern Task *current;
 
 /*
- * Create the idle task and start running the first ready task,
- * does not return. The idle task only runs when no other task is
- * ready.
+ * Create the init task (pid 1, a supervisor task running init) and the
+ * idle task, and start running. Does not return. init starts the rest
+ * of the system, idle only runs when no other task is ready.
  */
-void scheduler_start(void);
+void scheduler_start(TaskEntry init);
 
 /* Give up the CPU to the next ready task (scheduler_arch.asm) */
 void task_yield(void);

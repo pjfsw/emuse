@@ -118,12 +118,13 @@ void scheduler_next(void) {
     need_reschedule = 0;        /* The most important ready task runs now */
 }
 
-void scheduler_start(void) {
+void scheduler_start(TaskEntry init) {
     uint16_t sr = irq_save();   /* No task switch before the first task runs */
+    Task *first = schedule_stask("init", init);     // Created first, so it gets pid 1
     idle = schedule_stask("idle", idle_task);
-    if (idle == NULL) {
+    if ((first == NULL) || (idle == NULL)) {
         irq_restore(sr);
-        bios_puts("\r\nNo free slot for idle task, halted\r\n");
+        bios_puts("\r\nNo free slot for init or idle task, halted\r\n");
         while (1);
     }
     idle->priority = PRIORITY_IDLE;

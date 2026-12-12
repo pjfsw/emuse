@@ -20,6 +20,7 @@ set(ASM_SOURCES
 
 set(C_SOURCES
     src/kmain.c
+    src/init.c
     src/scheduler.c
     src/syscall.c
     src/allocator.c

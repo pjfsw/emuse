@@ -4,7 +4,7 @@
 #include "task.h"
 #include "scheduler.h"
 #include "syscall.h"
-#include "apps/shell/shell.h"
+#include "init.h"
 #include "wait_queue.h"
 #include "devices/serial.h"
 #include "console.h"
@@ -22,8 +22,6 @@ int kmain(void)
     vectors_configure(&vectors);
     console_set_default(serial_init());
     allocator_init();
-    Task *shell = schedule_utask("console", shell_main);
-    task_set_priority(shell, PRIORITY_HIGH);    /* Waits for keys most of the time, answers at once */    
-    scheduler_start();
+    scheduler_start(init_main);     // init starts the shell
     return 0;
 }
