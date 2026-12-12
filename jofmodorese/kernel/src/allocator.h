@@ -7,9 +7,22 @@
 
 void allocator_init(void);
 
+/* The SYS_MALLOC system call: allocate size bytes for the running task */
 void *k_malloc(REG("d1") size_t size);
 
+/* The SYS_FREE system call: free a block of the running task */
 void k_free(REG("d1") void *address);
+
+/*
+ * Allocate size bytes owned by the kernel, for memory that must outlive
+ * the running task, such as the stacks of a task it creates. Returns
+ * NULL if there is no room. Takes the allocator's mutex: not with
+ * interrupts disabled.
+ */
+void *allocate_kernel(size_t size);
+
+/* Free a block from allocate_kernel. Not with interrupts disabled */
+void free_kernel(void *address);
 
 /*
  * Free every block that owner (a pid) allocated. Called when a task

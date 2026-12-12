@@ -35,11 +35,21 @@ int scheduler_tick(void);
  */
 void scheduler_next(void);
 
-/* Create a user task, returns NULL if no free slot */
+/*
+ * Create a user task with stacks from the heap. Returns NULL if there
+ * is no free slot or no memory. Not with interrupts disabled.
+ */
 Task *schedule_utask(const char *name, TaskEntry entry);
 
-/* Create a supervisor task, returns NULL if no free slot */
+/* As schedule_utask, for a supervisor task */
 Task *schedule_stask(const char *name, TaskEntry entry);
+
+/*
+ * Free the stacks of exited tasks (TASK_ZOMBIE) and make their slots
+ * free. Their exit codes are lost, until there is a wait() to collect
+ * them. Not with interrupts disabled: the allocator takes a mutex.
+ */
+void scheduler_reap_zombies(void);
 
 /* Set the priority of a task (PRIORITY_LOW, PRIORITY_NORMAL, ...) */
 void task_set_priority(Task *task, uint8_t priority);

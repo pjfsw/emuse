@@ -11,9 +11,10 @@ int init_main(void) {
     Task *shell = schedule_utask("console", shell_main);
     task_set_priority(shell, PRIORITY_HIGH);    // Waits for keys most of the time, answers at once
 
-    // Later: restart the shell when it exits, reap orphaned zombies
+    // Later: restart the shell when it exits
     while (true) {
         task_sleep(1000);
+        scheduler_reap_zombies();   // Frees the stacks of tasks that have exited
     }
     return 0;
 }

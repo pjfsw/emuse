@@ -59,7 +59,8 @@ void allocator_init(void) {
     set_free_block(heap, heap_size);
 }
 
-void *k_malloc(REG("d1") size_t size) {
+/* Allocate size bytes for owner. Returns NULL if there is no room */
+static void *allocate(size_t size, uint16_t owner) {
     if ((size == 0) || (size >= heap_size)) {
         return NULL;
     }
@@ -86,7 +87,7 @@ void *k_malloc(REG("d1") size_t size) {
         block = advance_block(candidate, needed_size);
         size_t remaining_size = candidate->size - needed_size;
         candidate->magic = BLOCK_USED;
-        candidate->owner = current_owner();
+        candidate->owner = owner;
         if (remaining_size > sizeof(MemBlock)) {
             candidate->size = needed_size;
             set_free_block(block, remaining_size);
@@ -97,7 +98,8 @@ void *k_malloc(REG("d1") size_t size) {
     return candidate;
 }
 
-void k_free(REG("d1") void *addr) {
+/* Free the block at addr if owner has it, otherwise do nothing */
+static void release(void *addr, uint16_t owner) {
     if (addr == NULL) {                         // free(NULL) does nothing, as in standard C
         return;
     }
@@ -111,10 +113,26 @@ void k_free(REG("d1") void *addr) {
     }
 
     mutex_lock(&lock);
-    if ((block->magic == BLOCK_USED) && (block->owner == current_owner())) {  // Only the own blocks
+    if ((block->magic == BLOCK_USED) && (block->owner == owner)) {  // Only the owner's blocks
         set_free_block(block, block->size);
     }
     mutex_unlock(&lock);
+}
+
+void *k_malloc(REG("d1") size_t size) {
+    return allocate(size, current_owner());
+}
+
+void k_free(REG("d1") void *addr) {
+    release(addr, current_owner());
+}
+
+void *allocate_kernel(size_t size) {
+    return allocate(size, OWNER_KERNEL);
+}
+
+void free_kernel(void *addr) {
+    release(addr, OWNER_KERNEL);
 }
 
 void allocator_free_all(uint16_t owner) {

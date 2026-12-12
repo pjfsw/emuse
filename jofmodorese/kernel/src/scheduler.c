@@ -25,11 +25,29 @@ static volatile uint8_t slice_left;
 static volatile uint32_t jiffies;   /* Timer ticks since start */
 volatile uint8_t need_reschedule;   /* A task with higher priority than current is ready */
 static Task tasks[MAX_TASKS];
-static uint32_t stacks[MAX_TASKS][TASK_STACK_SIZE / 4];
-static uint32_t user_stacks[MAX_TASKS][USER_STACK_SIZE / 4];
+
+// init and idle are created before any task runs, so their stacks can
+// not come from the heap (the allocator's mutex needs a running task).
+// They never exit. All other tasks get their stacks from allocate_kernel.
+static uint32_t init_stack[TASK_STACK_SIZE / 4];
+static uint32_t init_user_stack[USER_STACK_SIZE / 4];
+
+// Idle never runs in user mode: its user stack only holds STACK_MAGIC
+// and the task_return address. Its supervisor stack is still used by
+// the interrupts that arrive while it runs.
+#define IDLE_STACK_SIZE         512
+#define IDLE_USER_STACK_SIZE    8
+static uint32_t idle_stack[IDLE_STACK_SIZE / 4];
+static uint32_t idle_user_stack[IDLE_USER_STACK_SIZE / 4];
+
+#define PID_IDLE        0       // Idle is the kernel when nothing else runs
 
 /* Restore the context of current and run it (scheduler_arch.asm) */
 void task_run_first(void);
+
+static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_sr,
+                           uint32_t *stack, size_t stack_size,
+                           uint32_t *user_stack, size_t user_stack_size);
 
 /* Runs when no other task is ready, a woken task takes over at once */
 static int idle_task(void) {
@@ -120,8 +138,10 @@ void scheduler_next(void) {
 
 void scheduler_start(TaskEntry init) {
     uint16_t sr = irq_save();   /* No task switch before the first task runs */
-    Task *first = schedule_stask("init", init);     // Created first, so it gets pid 1
-    idle = schedule_stask("idle", idle_task);
+    Task *first = schedule_task("init", init, STASK_INITIAL_SR,     // The first pid: 1
+                                init_stack, sizeof(init_stack), init_user_stack, sizeof(init_user_stack));
+    idle = schedule_task("idle", idle_task, STASK_INITIAL_SR,
+                         idle_stack, sizeof(idle_stack), idle_user_stack, sizeof(idle_user_stack));
     if ((first == NULL) || (idle == NULL)) {
         irq_restore(sr);
         bios_puts("\r\nNo free slot for init or idle task, halted\r\n");
@@ -188,23 +208,6 @@ void wake_up_next(WaitQueue *queue) {
 }
 
 
-/*
- * Create a task with a stack prepared as if it had been switched out
- * (the context layout of scheduler_arch.asm):
- *
- *   high address: task_return return address when entry returns
- *                 entry       PC  \ exception frame used by rte
- *                 SR              /
- *   ssp ->        d0-d7/a0-a6 all zero
- *
- * The user stack only holds the return address of user tasks:
- *
- *   high address: task_return
- *   usp ->
- *
- * A slot is reused when its task has exited (TASK_ZOMBIE). The
- * exit code is lost then, until there is a wait() to collect it.
- */
 /* True if a task, zombies included, has this pid. Interrupts disabled */
 static bool pid_in_use(uint16_t pid) {
     for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
@@ -233,20 +236,39 @@ static uint16_t allocate_pid(void) {
     }
 }
 
-static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_sr) {
+/*
+ * Create a task in a free slot, on the given stacks (sizes in bytes).
+ * The idle task gets pid 0, all others the next free pid. The
+ * supervisor stack is prepared as if
+ * the task had been switched out (the context layout of
+ * scheduler_arch.asm):
+ *
+ *   high address: task_return return address when entry returns
+ *                 entry       PC  \ exception frame used by rte
+ *                 SR              /
+ *   ssp ->        d0-d7/a0-a6 all zero
+ *
+ * The user stack only holds the return address of user tasks:
+ *
+ *   high address: task_return
+ *   usp ->
+ *
+ * Returns NULL if there is no free slot.
+ */
+static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_sr,
+                           uint32_t *stack, size_t stack_size,
+                           uint32_t *user_stack, size_t user_stack_size) {
     uint16_t sr = irq_save();   /* The scheduler must not see a half created task */
-    for (int i = 0; i < MAX_TASKS; i++) {
-        Task *t = &tasks[i];
-        if (t->state != TASK_FREE && (t->state != TASK_ZOMBIE || t == current)) {
+    for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
+        if (t->state != TASK_FREE) {
             continue;
         }
         // Set exit routine for user mode tasks
-        uint32_t *usp = &user_stacks[i][USER_STACK_SIZE / 4];
+        uint32_t *usp = &user_stack[user_stack_size / 4];
         *--usp = (uint32_t)task_return;
         t->usp = (uint32_t)usp;        
 
-        uint32_t *stack = stacks[i];
-        uint8_t *sp = (uint8_t *)&stack[TASK_STACK_SIZE / 4];
+        uint8_t *sp = (uint8_t *)&stack[stack_size / 4];
         sp -= 4;
         *(uint32_t *)sp = (uint32_t)task_return;
         sp -= 4;
@@ -258,19 +280,19 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
             *(uint32_t *)sp = 0;
         }
         stack[0] = STACK_MAGIC;
-        user_stacks[i][0] = STACK_MAGIC;
+        user_stack[0] = STACK_MAGIC;
 
         t->ssp = (uint32_t)sp;
         t->next = NULL;
         t->priority = PRIORITY_NORMAL;
         t->base_priority = PRIORITY_NORMAL;
         make_ready(t);
-        t->id = allocate_pid();
+        t->id = (entry == idle_task) ? PID_IDLE : allocate_pid();
         t->wake_tick = 0;
         t->exit_code = 0;
         t->console = current != NULL ? current->console : console_default();
         t->stack_base = stack;
-        t->user_stack_base = user_stacks[i];
+        t->user_stack_base = user_stack;
         kstrlcpy(t->name, name, TASK_NAME_LEN);
         irq_restore(sr);
         return t;
@@ -279,12 +301,50 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
     return NULL;
 }
 
+void scheduler_reap_zombies(void) {
+    for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
+        uint32_t *stack = NULL;
+        uint32_t *user_stack = NULL;
+        uint16_t sr = irq_save();   // The scheduler must not see a half freed task
+        if ((t->state == TASK_ZOMBIE) && (t != current)) {
+            stack = t->stack_base;
+            user_stack = t->user_stack_base;
+            t->state = TASK_FREE;
+        }
+        irq_restore(sr);
+        if (stack != NULL) {        // Freed outside irq_save: the allocator takes a mutex
+            free_kernel(stack);
+            free_kernel(user_stack);
+        }
+    }
+}
+
+/*
+ * Create a task with stacks from the heap, after reaping zombies so
+ * their slots and stacks can be reused. Returns NULL if there is no
+ * free slot or no memory. Not with interrupts disabled.
+ */
+static Task *schedule_allocated_task(const char *name, TaskEntry entry, uint16_t initial_sr) {
+    scheduler_reap_zombies();
+    uint32_t *stack = allocate_kernel(TASK_STACK_SIZE);
+    uint32_t *user_stack = allocate_kernel(USER_STACK_SIZE);
+    Task *task = NULL;
+    if ((stack != NULL) && (user_stack != NULL)) {
+        task = schedule_task(name, entry, initial_sr, stack, TASK_STACK_SIZE, user_stack, USER_STACK_SIZE);
+    }
+    if (task == NULL) {
+        free_kernel(stack);         // Does nothing for NULL
+        free_kernel(user_stack);
+    }
+    return task;
+}
+
 Task *schedule_stask(const char *name, TaskEntry entry) {
-    return schedule_task(name, entry, STASK_INITIAL_SR);
+    return schedule_allocated_task(name, entry, STASK_INITIAL_SR);
 }
 
 Task *schedule_utask(const char *name, TaskEntry entry) {
-    return schedule_task(name, entry, UTASK_INITIAL_SR);
+    return schedule_allocated_task(name, entry, UTASK_INITIAL_SR);
 }
 
 int task_spawn(REG("d1") TaskEntry entry, REG("a1") const char *name) {
