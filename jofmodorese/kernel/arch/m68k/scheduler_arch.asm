@@ -43,6 +43,7 @@ TASK_USP equ 4                  ; Offset of usp in Task
 SAVED_SR equ 15*4               ; Offset of the stacked SR after SaveRegisters
 SR_MASK  equ $0700              ; Interrupt mask bits of SR
 TIMER_MASK equ $0300            ; Mask that blocks the timer (level 3)
+ENOSYS   equ 38                 ; No such system call, as in errors.h
 
 ;____________________________________________________________
 ;
@@ -162,7 +163,7 @@ _scheduler_interrupt_exit:
 ;
 ; D0 - function number, index in syscall_table (syscall.c)
 ; D1 - argument, passed on untouched
-; Returns the result in D0, -1 for an unknown function number
+; Returns the result in D0, -ENOSYS for an unknown function number
 ;____________________________________________________________
 _scheduler_trap_handler:
     cmp.l _syscall_count,d0
@@ -173,5 +174,5 @@ _scheduler_trap_handler:
     jsr (a0)
     rte
 .unknown:
-    moveq #-1,d0
+    moveq #-ENOSYS,d0
     rte

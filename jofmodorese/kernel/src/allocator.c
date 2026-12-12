@@ -3,6 +3,7 @@
 #include "panic.h"
 #include "mutex.h"
 #include "scheduler.h"
+#include "errors.h"
 
 #define RESERVED_BIOS_STACK_SIZE 4096
 
@@ -150,7 +151,7 @@ void allocator_free_all(uint16_t owner) {
 
 int k_memory_info(REG("d1") MemoryInfo *info) {
     if (info == NULL) {
-        return -1;
+        return -EINVAL;
     }
     MemoryInfo result = { 0 };
     result.total = heap_size;

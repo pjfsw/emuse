@@ -32,7 +32,7 @@ typedef struct BlockDevice {
     uint32_t sector_count;      // Size of the device in sectors
 } BlockDevice;
 
-/* Make device available as number index (0, 1, ...). Returns index, or -1 if the list is full */
+/* Make device available as number index (0, 1, ...). Returns index, or -ENOMEM if the list is full */
 int block_device_register(BlockDevice *device);
 
 /* The device with this number, or NULL */

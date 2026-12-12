@@ -7,6 +7,7 @@
 #include "wait_queue.h"
 #include "console.h"
 #include "allocator.h"
+#include "errors.h"
 
 #define TICK_HZ         150     /* Timer frequency, see vectors_configure */
 #define SLICE_TICKS     3       /* Time slice, 20 ms at 150 Hz */
@@ -351,7 +352,7 @@ Task *schedule_utask(const char *name, TaskEntry entry) {
 int task_spawn(REG("d1") TaskEntry entry, REG("a1") const char *name) {
     Task *task = schedule_utask(name, entry);
     if (task == NULL) {
-        return -1;
+        return -EAGAIN;         // No free slot, or no memory for the stacks
     }
     return task->id;
 }

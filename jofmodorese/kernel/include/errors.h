@@ -1,0 +1,18 @@
+#ifndef KERNEL_ERRORS_H
+#define KERNEL_ERRORS_H
+
+// Error codes, numbered as in POSIX/Linux. Functions return 0 or more
+// on success and a negative code on failure: return -EIO, not EIO.
+// Drivers translate their own hardware errors (BIOS, MMC, ATA, ...)
+// into these, so nothing above a driver sees hardware details.
+
+#define ENOENT   2      // No such file or directory
+#define EIO      5      // I/O error: the device failed
+#define ENXIO    6      // No such device
+#define EBADF    9      // Bad file descriptor
+#define EAGAIN  11      // Out of resources (task slots, ...), try again later
+#define ENOMEM  12      // Out of memory
+#define EINVAL  22      // Invalid argument
+#define ENOSYS  38      // No such system call
+
+#endif

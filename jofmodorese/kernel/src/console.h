@@ -48,15 +48,16 @@ Console *console_default(void);
 /*
  * The SYS_READ system call: read up to length bytes from file
  * descriptor fd, waiting until at least one is there. For now only
- * STDIN, the console of the task. Returns the number read, or -1 for
- * another fd or no console.
+ * STDIN, the console of the task. Returns the number read, -EBADF for
+ * another fd or no console, or -EINVAL for a negative length.
  */
 int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length);
 
 /*
  * The SYS_WRITE system call: write length bytes to file descriptor fd.
  * For now only STDOUT and STDERR, both the console of
- * the task. Returns length, or -1 for another fd or no console.
+ * the task. Returns length, -EBADF for another fd or no console, or
+ * -EINVAL for a negative length.
  */
 int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length);
 

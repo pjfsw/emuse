@@ -112,7 +112,8 @@ int task_list(REG("d1") int capacity, REG("a1") TaskInfo *buf);
 
 /*
  * The SYS_SPAWN system call: start entry as a new user task called
- * name. Returns its pid, or -1 if there is no free slot.
+ * name. Returns its pid, or -EAGAIN if there is no free slot or no
+ * memory for its stacks.
  */
 int task_spawn(REG("d1") TaskEntry entry, REG("a1") const char *name);
 

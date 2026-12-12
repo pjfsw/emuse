@@ -2,6 +2,7 @@
 #include "scheduler.h"
 #include "irq.h"
 #include "syscall.h"
+#include "errors.h"
 
 static Console *default_console;
 
@@ -62,8 +63,11 @@ Console *console_default(void) {
 }
 
 int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
-    if (fd != STDIN || current->console == NULL || length < 0) {
-        return -1;
+    if ((fd != STDIN) || (current->console == NULL)) {
+        return -EBADF;
+    }
+    if (length < 0) {
+        return -EINVAL;
     }
     if (length == 0) {
         return 0;               /* Do not wait for nothing */
@@ -72,8 +76,11 @@ int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
 }
 
 int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length) {
-    if ((fd != STDOUT && fd != STDERR) || current->console == NULL || length < 0) {
-        return -1;
+    if (((fd != STDOUT) && (fd != STDERR)) || (current->console == NULL)) {
+        return -EBADF;
+    }
+    if (length < 0) {
+        return -EINVAL;
     }
     console_write(current->console, buffer, length);
     return length;

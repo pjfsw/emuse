@@ -31,7 +31,7 @@ void free_kernel(void *address);
  */
 void allocator_free_all(uint16_t owner);
 
-/* The SYS_MEMORY_INFO system call: fill in info. Returns 0, or -1 on error */
+/* The SYS_MEMORY_INFO system call: fill in info. Returns 0, or -EINVAL if info is NULL */
 int k_memory_info(REG("d1") MemoryInfo *info);
 
 #endif
