@@ -19,8 +19,9 @@
     xdef _bios_getc
     xdef _bios_put_hex32
     xdef _bios_put_hex16
-    xdef _bios_trap_handler
-    ;xdef _bios_test_trap0
+    xdef _bios_mem_avail
+    xdef _bios_mem_alloc
+
 
 ;____________________________________________________________
 ;
@@ -40,16 +41,6 @@
     rts
     endm
 
-    macro BiosCallTrap
-    movem.l d2-d7/a2-a6,-(sp)
-    ori.w #$0300,sr              ; Mask at least 3, never lowered
-;.masked\@:
-    move.l ROOTLIB_BASE,a6
-    jsr \1(a6)
-    movem.l (sp)+,d2-d7/a2-a6
-    rte
-    endm
-
 
 ; void bios_putc(REG("d0") int c)
 _bios_putc:
@@ -57,9 +48,7 @@ _bios_putc:
 
 ; void bios_puts(REG("a1") const char *s)
 _bios_puts:
-    trap #1
-    rts
-    ;BiosCall CONPUTS
+    BiosCall CONPUTS
 
 ; int bios_getc(void) - character 0-255, or -1 if none available
 _bios_getc:
@@ -73,9 +62,8 @@ _bios_put_hex32:
 _bios_put_hex16:
     BiosCall CONPUTHEX16
 
-_bios_trap_handler:
-    BiosCallTrap CONPUTS
+_bios_mem_avail:
+    BiosCall MEMAVAIL
 
-;_bios_test_trap1:
-    ;trap #1
-    ;rts
+_bios_mem_alloc:
+    BiosCall MEMALLOC

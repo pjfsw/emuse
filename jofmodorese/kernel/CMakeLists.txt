@@ -22,6 +22,7 @@ set(C_SOURCES
     src/kmain.c
     src/scheduler.c
     src/syscall.c
+    src/allocator.c
     src/kstring.c
     src/panic.c
     src/wait_queue.c
@@ -30,7 +31,6 @@ set(C_SOURCES
     src/console.c
     src/devices/serial.c
     src/apps/shell.c
-    #src/apps/tasktest.c
     ../libc/src/string.c
     ../libc/src/stdio.c
     ../libc/src/unistd.c

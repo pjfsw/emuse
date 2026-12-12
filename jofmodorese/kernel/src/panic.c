@@ -2,6 +2,7 @@
 #include "bios.h"
 #include "scheduler.h"
 #include "panic.h"
+#include "irq.h"
 
 #define PANIC_STACK_SIZE 512    /* Bytes */
 
@@ -71,5 +72,16 @@ void kpanic(void) {
     }
     bios_puts("\r\nSystem halted.\r\n");
 
+    while (1);
+}
+
+/* A kernel bug or a state the kernel can not continue from: halt */
+void panic(const char *message) {
+    irq_save();                     /* Not restored: nothing runs after this */
+    bios_puts("\r\n*** KERNEL PANIC: ");
+    bios_puts(message);
+    bios_puts(" ***\r\nTask: ");
+    bios_puts(current != NULL ? current->name : "-");
+    bios_puts("\r\nSystem halted.\r\n");
     while (1);
 }

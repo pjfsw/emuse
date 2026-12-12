@@ -12,6 +12,8 @@
 #define SYS_READ    2
 #define SYS_TASKLIST 3
 #define SYS_WRITE   4
+#define SYS_MALLOC  5
+#define SYS_FREE    6
 
 /* File descriptors. For now only these, without open/close */
 #define STDIN   0
@@ -50,5 +52,11 @@ INLINE_ASM("\ttrap\t#0");
 // '\n' becomes "\r\n". Not mixed with other tasks' output. Returns
 // length, or -1 on error.
 #define syswrite(fd, buffer, length) syscall3(SYS_WRITE,(fd),(void *)(buffer),(length))
+
+// Allocate the specified number of bytes. Return 0 upon failure, or a pointer to memory
+#define sysmalloc(size) ((void *)syscall1(SYS_MALLOC,(size)))
+
+// Free the allocated area starting at address
+#define sysfree(address) syscall1(SYS_FREE,(int)(address))
 
 #endif

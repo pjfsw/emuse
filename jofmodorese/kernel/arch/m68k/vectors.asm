@@ -12,7 +12,6 @@
     rsreset
         timer_isr:      rs.l 1
         trap0_handler:  rs.l 1
-        trap1_handler:  rs.l 1
         uart_isr:       rs.l 1
 
 
@@ -70,7 +69,6 @@ _vectors_configure:
     move.l a0,IRQV_BLANK.w
     move.l (sp)+,a0
     move.l trap0_handler(a0),$80.w 
-    move.l trap1_handler(a0),$84.w 
     move.l timer_isr(a0),IRQV_TIMER.w
     move.l uart_isr(a0),IRQV_UART.w
     move.b #TIMER_150HZ,OREG+TIMER_FREQ ; 150 Hz

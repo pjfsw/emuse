@@ -15,4 +15,7 @@ extern uint16_t   *panic_frame;     /* SR (word) and PC (long) */
 /* Print the exception state and halt, does not return */
 void kpanic(void);
 
+// Panic from inside the kernel
+void panic(const char *message);
+
 #endif
