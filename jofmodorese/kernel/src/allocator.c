@@ -33,6 +33,15 @@ static inline void set_free_block(MemBlock *block, size_t size) {
     block->magic = BLOCK_FREE;
 }
 
+/* Grow this free block with the free blocks right after it, up to end */
+static void merge_free_blocks(MemBlock *block, MemBlock *end) {
+    MemBlock *next = advance_block(block, block->size);
+    while ((next < end) && (next->magic == BLOCK_FREE)) {
+        block->size += next->size;
+        next = advance_block(next, next->size);
+    }
+}
+
 void allocator_init(void) {
     heap_size = (bios_mem_avail() - RESERVED_BIOS_STACK_SIZE) & size_mask;
     heap = bios_mem_alloc(heap_size);
@@ -54,12 +63,7 @@ void *k_malloc(REG("d1") size_t size) {
     mutex_lock(&lock);
     while (block < end) {
         if (block->magic == BLOCK_FREE) {
-            MemBlock *next = advance_block(block, block->size);
-            while ((next < end) && (next->magic == BLOCK_FREE)) {
-                block->size += next->size;
-                next = advance_block(next, next->size);
-            }
-
+            merge_free_blocks(block, end);
             if (block->size == needed_size) {
                 candidate = block;
                 break;
@@ -103,5 +107,32 @@ void k_free(REG("d1") void *addr) {
         set_free_block(block, block->size);
     }
     mutex_unlock(&lock);
+}
+
+int k_memory_info(REG("d1") MemoryInfo *info) {
+    if (info == NULL) {
+        return -1;
+    }
+    MemoryInfo result = { 0 };
+    result.total = heap_size;
+    MemBlock *block = heap;
+    MemBlock *end = advance_block(heap, heap_size);
+    mutex_lock(&lock);
+    while (block < end) {
+        if (block->magic == BLOCK_FREE) {
+            merge_free_blocks(block, end);      // So the numbers show the real holes
+            result.free += block->size;
+            result.free_blocks++;
+            if ((block->size - sizeof(MemBlock)) > result.largest_free) {
+                result.largest_free = block->size - sizeof(MemBlock);
+            }
+        } else {
+            result.used_blocks++;
+        }
+        block = advance_block(block, block->size);
+    }
+    mutex_unlock(&lock);
+    *info = result;
+    return 0;
 }
 

@@ -14,6 +14,7 @@
 #define SYS_WRITE   4
 #define SYS_MALLOC  5
 #define SYS_FREE    6
+#define SYS_MEMORY_INFO 7
 
 /* File descriptors. For now only these, without open/close */
 #define STDIN   0
@@ -58,5 +59,9 @@ INLINE_ASM("\ttrap\t#0");
 
 // Free the allocated area starting at address
 #define sysfree(address) syscall1(SYS_FREE,(int)(address))
+
+// Fill in info (MemoryInfo, see memory_info.h) with the state of the
+// heap. Returns 0, or -1 on error.
+#define sysmemoryinfo(info) syscall1(SYS_MEMORY_INFO,(int)(info))
 
 #endif

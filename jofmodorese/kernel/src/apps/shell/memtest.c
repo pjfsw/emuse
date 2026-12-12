@@ -1,94 +1,9 @@
-#include "shell.h"
+#include "commands.h"
+#include "output.h"
 
 #include "types.h"
 #include "syscall.h"
-#include "string.h"
 #include "stdio.h"
-#include "taskinfo.h"
-
-#define LINE_LENGTH 64          /* Including terminator */
-
-/* Print s, without the newline that puts adds */
-static void print(const char *s) {
-    syswrite(STDOUT, s, strlen(s));
-}
-
-/*
- * Read a line into line, echoing as it is typed. Backspace (8 or 127)
- * erases the last character, Enter ends the line. Other control
- * characters are ignored, as are characters beyond the buffer.
- */
-static void read_line(char *line) {
-    int len = 0;
-    while (true) {
-        int c = getchar();
-        if (c == 8 || c == 127) {
-            if (len > 0) {
-                len--;
-                syswrite(STDOUT, "\b \b", 3);    /* Back, overwrite with a space, back again */
-            }
-        } else if (c == '\n') {
-            putchar('\n');
-            line[len] = '\0';
-            return;
-        } else if (c >= ' ' && c < 127 && len < LINE_LENGTH - 1) {
-            line[len++] = c;
-            putchar(c);
-        }
-    }
-}
-
-#define PS_CAPACITY 16           /* TaskInfo on the user stack: 20 bytes each */
-
-static const char *state_names[] = {
-    [TASK_FREE]     = "FREE",
-    [TASK_READY]    = "READY",
-    [TASK_RUNNING]  = "RUNNING",
-    [TASK_SLEEPING] = "SLEEPING",
-    [TASK_BLOCKED]  = "BLOCKED",
-    [TASK_ZOMBIE]   = "ZOMBIE",
-};
-
-/* Print s, padded with spaces to at least width characters */
-static void put_padded(const char *s, int width) {
-    print(s);
-    for (int n = strlen(s); n < width; n++) {
-        putchar(' ');
-    }
-}
-
-/* Print n in decimal, right aligned in width characters */
-static void put_uint(unsigned int n, int width) {
-    char digits[11];            /* 4294967295 and terminator */
-    int i = sizeof(digits) - 1;
-    digits[i] = '\0';
-    do {
-        digits[--i] = '0' + n % 10;
-        n /= 10;
-    } while (n != 0);
-    for (int len = sizeof(digits) - 1 - i; len < width; len++) {
-        putchar(' ');
-    }
-    print(&digits[i]);
-}
-
-void ps(void) {
-    TaskInfo list[PS_CAPACITY];
-    int n = systasklist(list, PS_CAPACITY);
-    int shown = n < PS_CAPACITY ? n : PS_CAPACITY;
-    puts(" ID  STATE     NAME");
-    for (int i = 0; i < shown; i++) {
-        put_uint(list[i].id, 3);
-        print("  ");
-        put_padded(list[i].state <= TASK_ZOMBIE ? state_names[list[i].state] : "?", 10);
-        puts(list[i].name);
-    }
-    if (n > shown) {
-        print("... ");
-        put_uint(n - shown, 0);
-        puts(" more");
-    }
-}
 
 #define MAP_CELL    8           // Bytes per character in the heap map
 #define MAP_WIDTH   40          // Characters in the heap map: 320 bytes
@@ -160,7 +75,7 @@ static void test_free(TestBlock *blocks, int index) {
  * best fit picks the smallest hole that fits, neighbouring free blocks
  * merge, and freeing everything gives one block again.
  */
-static void memtest(void) {
+void command_memtest(void) {
     TestBlock blocks[TEST_BLOCKS];
     for (int b = 0; b < TEST_BLOCKS; b++) {
         blocks[b].name = (b < 8) ? ('A' + b) : ('X' + (b - 8));
@@ -202,26 +117,4 @@ static void memtest(void) {
     show_map("Freed everything, then Z, 200 bytes:", blocks, base);
     expect("Z starts where A did", blocks[10].address, base);
     test_free(blocks, 10);
-}
-
-int shell_main(void) {
-    char line[LINE_LENGTH];
-    puts("Shell V0.01");
-
-    while (true) {
-        print("$ ");            /* Prompt */
-        read_line(line);
-        if (line[0] == '\0') {
-            continue;           /* Empty line: just a new prompt */
-        }
-        if (!strcmp("ps",line)) {
-            ps();
-        } else if (!strcmp("memtest", line)) {
-            memtest();
-        } else {
-            puts("The command you entered is not known");
-        }
-        /* Commands go here */
-    }
-    return 0;
 }

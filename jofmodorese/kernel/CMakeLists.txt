@@ -30,7 +30,11 @@ set(C_SOURCES
     src/input.c
     src/console.c
     src/devices/serial.c
-    src/apps/shell.c
+    src/apps/shell/shell.c
+    src/apps/shell/output.c
+    src/apps/shell/ps.c
+    src/apps/shell/memtest.c
+    src/apps/shell/free.c
     ../libc/src/string.c
     ../libc/src/stdio.c
     ../libc/src/unistd.c
