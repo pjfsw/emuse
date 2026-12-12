@@ -6,6 +6,7 @@
 #include "syscall.h"
 #include "wait_queue.h"
 #include "console.h"
+#include "allocator.h"
 
 #define TICK_HZ         150     /* Timer frequency, see vectors_configure */
 #define SLICE_TICKS     3       /* Time slice, 20 ms at 150 Hz */
@@ -133,6 +134,7 @@ void scheduler_start(void) {
 }
 
 void task_exit(REG("d1") int code) {
+    allocator_free_all(current->id);    // Before irq_save: it takes a mutex
     irq_save();                /* Not restored, this task never runs again */
     current->exit_code = code;
     current->state = TASK_ZOMBIE;

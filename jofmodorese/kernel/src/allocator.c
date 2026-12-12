@@ -2,11 +2,14 @@
 #include "bios.h"
 #include "panic.h"
 #include "mutex.h"
+#include "scheduler.h"
 
 #define RESERVED_BIOS_STACK_SIZE 4096
 
 #define BLOCK_USED 0xA110
 #define BLOCK_FREE 0xF4EE
+
+#define OWNER_KERNEL 0          // Free blocks, and blocks allocated before the scheduler runs
 
 typedef struct {
     uint32_t size;
@@ -28,9 +31,14 @@ static inline MemBlock *advance_block(MemBlock *block, size_t bytes) {
 
 /* Turn this memory into a free block of the given size */
 static inline void set_free_block(MemBlock *block, size_t size) {
-    block->owner = 0;
+    block->owner = OWNER_KERNEL;
     block->size = size;
     block->magic = BLOCK_FREE;
+}
+
+/* The pid of the running task, or OWNER_KERNEL before the scheduler has started */
+static uint16_t current_owner(void) {
+    return (current != NULL) ? current->id : OWNER_KERNEL;
 }
 
 /* Grow this free block with the free blocks right after it, up to end */
@@ -78,7 +86,7 @@ void *k_malloc(REG("d1") size_t size) {
         block = advance_block(candidate, needed_size);
         size_t remaining_size = candidate->size - needed_size;
         candidate->magic = BLOCK_USED;
-        candidate->owner = 1; // TODO use PID when implemented!
+        candidate->owner = current_owner();
         if (remaining_size > sizeof(MemBlock)) {
             candidate->size = needed_size;
             set_free_block(block, remaining_size);
@@ -103,8 +111,21 @@ void k_free(REG("d1") void *addr) {
     }
 
     mutex_lock(&lock);
-    if (block->magic == BLOCK_USED) { // TODO check owner pid as well
+    if ((block->magic == BLOCK_USED) && (block->owner == current_owner())) {  // Only the own blocks
         set_free_block(block, block->size);
+    }
+    mutex_unlock(&lock);
+}
+
+void allocator_free_all(uint16_t owner) {
+    MemBlock *block = heap;
+    MemBlock *end = advance_block(heap, heap_size);
+    mutex_lock(&lock);
+    while (block < end) {
+        if ((block->magic == BLOCK_USED) && (block->owner == owner)) {
+            set_free_block(block, block->size);     // Merged by the next walk
+        }
+        block = advance_block(block, block->size);
     }
     mutex_unlock(&lock);
 }
