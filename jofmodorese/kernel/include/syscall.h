@@ -16,6 +16,7 @@
 #define SYS_FREE    6
 #define SYS_MEMORY_INFO 7
 #define SYS_SPAWN   8
+#define SYS_READ_SECTOR 9       // Debugging only, until there are files
 
 /* File descriptors. For now only these, without open/close */
 #define STDIN   0
@@ -69,5 +70,10 @@ INLINE_ASM("\ttrap\t#0");
 // name, at normal priority. Its return value becomes its exit code.
 // Returns its pid, or -1 if there is no free slot.
 #define sysspawn(name, entry) syscall2(SYS_SPAWN,(int)(entry),(void *)(name))
+
+// Debugging only: read one 512-byte sector of block device number
+// device into buffer. Returns 0, or a negative error code. Goes away
+// when programs can read files instead.
+#define sysreadsector(device, sector, buffer) syscall3(SYS_READ_SECTOR,(device),(void *)(buffer),(sector))
 
 #endif

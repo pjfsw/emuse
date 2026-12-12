@@ -3,6 +3,7 @@
 #include "scheduler.h"
 #include "console.h"
 #include "allocator.h"
+#include "block_device.h"
 
 typedef void (*Syscall)(void);       /* Each function takes its own registers */
 
@@ -20,6 +21,7 @@ const Syscall syscall_table[] = {
     [SYS_MALLOC] = (Syscall)k_malloc,
     [SYS_FREE] = (Syscall)k_free,
     [SYS_MEMORY_INFO] = (Syscall)k_memory_info,
-    [SYS_SPAWN] = (Syscall)task_spawn
+    [SYS_SPAWN] = (Syscall)task_spawn,
+    [SYS_READ_SECTOR] = (Syscall)k_read_sector
 };
 const uint32_t syscall_count = sizeof(syscall_table) / sizeof(syscall_table[0]);

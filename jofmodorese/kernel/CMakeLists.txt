@@ -30,12 +30,15 @@ set(C_SOURCES
     src/mutex.c
     src/input.c
     src/console.c
+    src/block_device.c
+    src/devices/bios_partition.c
     src/devices/serial.c
     src/apps/shell/shell.c
     src/apps/shell/output.c
     src/apps/shell/ps.c
     src/apps/shell/memtest.c
     src/apps/shell/free.c
+    src/apps/shell/read.c
     ../libc/src/string.c
     ../libc/src/stdio.c
     ../libc/src/unistd.c

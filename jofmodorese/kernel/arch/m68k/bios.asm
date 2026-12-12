@@ -21,6 +21,10 @@
     xdef _bios_put_hex16
     xdef _bios_mem_avail
     xdef _bios_mem_alloc
+    xdef _bios_read_partition_sector
+    xdef _bios_write_partition_sector
+    xdef _bios_partition_count
+    xdef _bios_partition_info
 
 
 ;____________________________________________________________
@@ -67,3 +71,19 @@ _bios_mem_avail:
 
 _bios_mem_alloc:
     BiosCall MEMALLOC
+
+; int bios_read_partition_sector(REG("d0") int partition, REG("d1") uint32_t sector, REG("a0") void *buffer)
+_bios_read_partition_sector:
+    BiosCall DOS_READ_PART_SECTOR
+
+; int bios_write_partition_sector(REG("d0") int partition, REG("d1") uint32_t sector, REG("a0") const void *buffer)
+_bios_write_partition_sector:
+    BiosCall DOS_WRITE_PART_SECTOR
+
+; int bios_partition_count(void)
+_bios_partition_count:
+    BiosCall DOS_GET_PART_COUNT
+
+; int bios_partition_info(REG("d0") int partition, REG("a0") BiosPartitionInfo *info)
+_bios_partition_info:
+    BiosCall DOS_GET_PART_INFO
