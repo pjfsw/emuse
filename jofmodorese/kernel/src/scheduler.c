@@ -286,6 +286,7 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         t->next = NULL;
         t->priority = PRIORITY_NORMAL;
         t->base_priority = PRIORITY_NORMAL;
+        t->mutexes_held = 0;
         make_ready(t);
         t->id = (entry == idle_task) ? PID_IDLE : allocate_pid();
         t->wake_tick = 0;

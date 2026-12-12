@@ -17,19 +17,25 @@ void mutex_lock(Mutex *mutex) {
         wait_on(&mutex->queue);
     }
     mutex->owner = current;
+    current->mutexes_held++;
     irq_restore(sr);
 }
 
 /*
- * Back to the own priority. This assumes a task holds one mutex at a
- * time: with nested mutexes the highest priority still inherited from
- * the others would have to be kept.
+ * Back to the own priority when the last held mutex is released. With
+ * nested mutexes a task can stay boosted a little longer than needed:
+ * until it releases the outer mutex, even if nobody waits for that one.
+ * Never too short, so no priority inversion. FreeRTOS does the same.
  */
 void mutex_unlock(Mutex *mutex) {
     uint16_t sr = irq_save();
-    bool inherited = current->priority > current->base_priority;
+    bool inherited = false;
     mutex->owner = NULL;
-    current->priority = current->base_priority;
+    current->mutexes_held--;
+    if (current->mutexes_held == 0) {
+        inherited = current->priority > current->base_priority;
+        current->priority = current->base_priority;
+    }
     if (mutex->queue.head != NULL) {
         wake_up_next(&mutex->queue);
     }

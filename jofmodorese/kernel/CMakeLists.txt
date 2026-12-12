@@ -59,7 +59,12 @@ set(LIBC_INCLUDE
 # code calls (__divs/__divu for 32-bit division and modulo on the
 # 68000) are in libc/arch/m68k/div.asm.
 
-file(GLOB KERNEL_HEADERS ${KERNEL_INCLUDE}/*.h ${ROOT_ASM_INCLUDE}/*.h ${LIBC_INCLUDE}/*.h)
+# Every C file depends on all headers, also the private ones under src/:
+# a changed struct (Task, ...) must recompile everything that uses it.
+# CONFIGURE_DEPENDS also picks up headers that are added later.
+file(GLOB KERNEL_HEADERS CONFIGURE_DEPENDS ${KERNEL_INCLUDE}/*.h ${ROOT_ASM_INCLUDE}/*.h ${LIBC_INCLUDE}/*.h)
+file(GLOB_RECURSE KERNEL_SOURCE_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h)
+list(APPEND KERNEL_HEADERS ${KERNEL_SOURCE_HEADERS})
 
 set(OBJECTS)
 

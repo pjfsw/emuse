@@ -18,6 +18,7 @@ typedef struct Task {
     TaskState    state;       
     uint8_t      priority;      /* Used by the scheduler: base_priority, or higher while inherited */
     uint8_t      base_priority; /* Set by task_set_priority */
+    uint8_t      mutexes_held;  // Inherited priority is kept until this is back at 0
     uint16_t     id;          /* pid: unique among existing tasks, never 0 (the kernel) */
     uint32_t     wake_tick;
     uint32_t    *stack_base;  /* Lowest address of supervisor stack, holds STACK_MAGIC */
