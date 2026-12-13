@@ -7,6 +7,7 @@
 #include "wait_queue.h"
 #include "console.h"
 #include "allocator.h"
+#include "file_descriptor.h"
 #include "errors.h"
 
 #define TICK_HZ         150     /* Timer frequency, see vectors_configure */
@@ -156,6 +157,7 @@ void scheduler_start(TaskEntry init) {
 }
 
 void task_exit(REG("d1") int code) {
+    file_descriptors_close_all(current);    // Before irq_save: closing may take a mutex
     allocator_free_all(current->id);    // Before irq_save: it takes a mutex
     irq_save();                /* Not restored, this task never runs again */
     current->exit_code = code;
@@ -293,6 +295,7 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         t->wake_tick = 0;
         t->exit_code = 0;
         t->console = current != NULL ? current->console : console_default();
+        file_descriptors_init(t);
         t->stack_base = stack;
         t->user_stack_base = user_stack;
         kstrlcpy(t->name, name, TASK_NAME_LEN);

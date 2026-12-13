@@ -12,4 +12,7 @@ void put_padded(const char *s, int width);
 /* Print n in decimal, right aligned in width characters */
 void put_uint(unsigned int n, int width);
 
+/* Print "what: message" for a negative error code from a system call */
+void print_error(const char *what, int error);
+
 #endif

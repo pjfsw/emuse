@@ -14,6 +14,7 @@
 #define FAT_ENTRIES_PER_SECTOR  256         // Two bytes each
 #define MIN_CLUSTERS            4085        // Fewer is FAT12
 #define MAX_CLUSTERS            65524       // More is FAT32
+#define NO_SECTOR               0xFFFFFFFF  // sector_number when the buffer holds nothing valid
 
 // Boot sector fields (the BIOS parameter block)
 #define BOOT_SECTORS_PER_CLUSTER 0x0d       // 8 bits
@@ -64,7 +65,10 @@ typedef struct {
     uint8_t  cluster_shift;     // log2 of the cluster size in bytes
     uint32_t fat_sector_number; // The FAT sector in fat_sector, 0 if none (sector 0 is never in the FAT)
     uint8_t  fat_sector[SECTOR_SIZE];   // The last FAT sector used: following a chain mostly stays in it
-    uint8_t  sector[SECTOR_SIZE];       // For the boot sector, and for reads of part of a sector
+    uint32_t sector_number;     // The sector in sector, or NO_SECTOR
+    uint8_t  sector[SECTOR_SIZE];       // For the boot sector, and for reads of part of a sector: kept
+                                        // for the next part (directory entries, small reads). Read-only,
+                                        // so it never gets out of date
 } Fat16Volume;
 
 // An open FAT16 file or directory
@@ -193,7 +197,15 @@ static int read_data(Fat16File *fat_file, uint8_t *buffer, uint32_t length) {
         if (part == SECTOR_SIZE) {
             result = read_sector(volume, sector, buffer + done);   // A whole sector: straight into the buffer
         } else {
-            result = read_sector(volume, sector, volume->sector);  // Part of one: through the volume's buffer
+            // Part of one: through the volume's buffer, unless the sector is already there
+            if (sector != volume->sector_number) {
+                result = read_sector(volume, sector, volume->sector);
+                if (result < 0) {
+                    volume->sector_number = NO_SECTOR;     // Half read: not valid
+                    return result;
+                }
+                volume->sector_number = sector;
+            }
             for (uint32_t i = 0; i < part; i++) {
                 buffer[done + i] = volume->sector[offset + i];
             }
@@ -415,12 +427,21 @@ static int fat16_lookup(File *directory, const char *name, File **result) {
     return 0;
 }
 
+static int fat16_seek(File *file, uint32_t position) {
+    if (file->is_directory && (position != 0)) {
+        return -EINVAL;         // Directories only back to the start: entries are read whole
+    }
+    file->position = position;  // locate follows the chain from where it is, or from the start
+    return (int)position;
+}
+
 static void fat16_close(File *file) {
     free_kernel(file);
 }
 
 static const FileOps fat16_file_ops = {
     .read = fat16_read,
+    .seek = fat16_seek,
     .read_directory = fat16_read_directory,
     .lookup = fat16_lookup,
     .close = fat16_close
@@ -508,6 +529,7 @@ int fat16_mount(BlockDevice *device, FileSystem **file_system) {
     volume->file_system.device = device;
     volume->lock = unlocked_mutex;
     volume->fat_sector_number = 0;
+    volume->sector_number = NO_SECTOR;
 
     int result = read_sector(volume, 0, volume->sector);
     if ((result == 0) && !is_valid_fat16(volume->sector)) {

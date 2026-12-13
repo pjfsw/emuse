@@ -10,4 +10,7 @@
 
 typedef unsigned long size_t;
 
+// The offset in bytes of member in the struct type
+#define offsetof(type, member) ((size_t)&(((type *)0)->member))
+
 #endif

@@ -3,6 +3,7 @@
 #include "syscall.h"
 #include "string.h"
 #include "stdio.h"
+#include "errors.h"
 
 /* Print s, without the newline that puts adds */
 void print(const char *s) {
@@ -30,4 +31,35 @@ void put_uint(unsigned int n, int width) {
         putchar(' ');
     }
     print(&digits[i]);
+}
+
+// The messages for the error codes the shell is likely to see
+static const struct {
+    int error;
+    const char *message;
+} error_messages[] = {
+    { ENOENT, "not found" },
+    { EIO, "device error" },
+    { ENOMEM, "out of memory" },
+    { ENOTDIR, "not a directory" },
+    { EISDIR, "is a directory" },
+    { EINVAL, "invalid argument" },
+    { EMFILE, "too many open files" },
+    { ENAMETOOLONG, "name too long" },
+};
+
+/* Print "what: message" for a negative error code from a system call */
+void print_error(const char *what, int error) {
+    print(what);
+    print(": ");
+    for (unsigned int i = 0; i < (sizeof(error_messages) / sizeof(error_messages[0])); i++) {
+        if (error_messages[i].error == -error) {
+            print(error_messages[i].message);
+            print("\n");
+            return;
+        }
+    }
+    print("error ");
+    put_uint(-error, 0);
+    print("\n");
 }

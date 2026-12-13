@@ -1,0 +1,126 @@
+#include "file_descriptor.h"
+#include "file_system.h"
+#include "console.h"
+#include "scheduler.h"
+#include "syscall.h"
+#include "errors.h"
+
+// Only the task itself uses its files table (and the scheduler, while
+// creating it), so it needs no lock
+
+/* The open file fd of the current task, or NULL if fd is not open */
+static File *get_file(int fd) {
+    if ((fd < 0) || (fd >= MAX_OPEN_FILES)) {
+        return NULL;
+    }
+    return current->files[fd];
+}
+
+static void close_file(File *file) {
+    if (file->ops->close != NULL) {
+        file->ops->close(file);
+    }
+}
+
+void file_descriptors_init(Task *task) {
+    for (int fd = 0; fd < MAX_OPEN_FILES; fd++) {
+        task->files[fd] = NULL;
+    }
+    // Only the console is passed on: sharing other open files with a
+    // child needs a count of users on each File, so it is closed once
+    if (task->console != NULL) {
+        File *console = console_file(task->console);
+        task->files[STDIN] = console;
+        task->files[STDOUT] = console;
+        task->files[STDERR] = console;
+    }
+}
+
+void file_descriptors_close_all(Task *task) {
+    for (int fd = 0; fd < MAX_OPEN_FILES; fd++) {
+        if (task->files[fd] != NULL) {
+            close_file(task->files[fd]);
+            task->files[fd] = NULL;
+        }
+    }
+}
+
+int k_open(REG("d1") const char *path) {
+    if (path == NULL) {
+        return -EINVAL;
+    }
+    int fd = 0;
+    while ((fd < MAX_OPEN_FILES) && (current->files[fd] != NULL)) {
+        fd++;
+    }
+    if (fd == MAX_OPEN_FILES) {
+        return -EMFILE;
+    }
+    File *file;
+    int result = file_open(path, &file);
+    if (result < 0) {
+        return result;
+    }
+    current->files[fd] = file;
+    return fd;
+}
+
+int k_close(REG("d1") int fd) {
+    File *file = get_file(fd);
+    if (file == NULL) {
+        return -EBADF;
+    }
+    current->files[fd] = NULL;
+    close_file(file);
+    return 0;
+}
+
+int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
+    File *file = get_file(fd);
+    if ((file == NULL) || (file->ops->read == NULL)) {
+        return -EBADF;
+    }
+    if ((buffer == NULL) || (length < 0)) {
+        return -EINVAL;
+    }
+    if (length == 0) {
+        return 0;               // Do not wait for nothing
+    }
+    return file->ops->read(file, buffer, length);
+}
+
+int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length) {
+    File *file = get_file(fd);
+    if ((file == NULL) || (file->ops->write == NULL)) {
+        return -EBADF;          // Not open, or not writable (FAT is read-only)
+    }
+    if ((buffer == NULL) || (length < 0)) {
+        return -EINVAL;
+    }
+    return file->ops->write(file, buffer, length);
+}
+
+int k_read_directory(REG("d1") int fd, REG("a1") DirectoryEntry *entry) {
+    File *file = get_file(fd);
+    if (file == NULL) {
+        return -EBADF;
+    }
+    if (file->ops->read_directory == NULL) {
+        return -ENOTDIR;
+    }
+    if (entry == NULL) {
+        return -EINVAL;
+    }
+    return file->ops->read_directory(file, entry);
+}
+
+int k_seek(REG("d1") int fd, REG("d2") uint32_t position) {
+    File *file = get_file(fd);
+    if (file == NULL) {
+        return -EBADF;
+    }
+    if (file->ops->seek == NULL) {
+        return -ESPIPE;
+    }
+    return file->ops->seek(file, position);
+}

@@ -18,4 +18,10 @@ void command_process(const char *arguments);
 /* read <sector>: show a sector of block device 0, for debugging */
 void command_read(const char *arguments);
 
+/* ls [directory]: list a directory, SD0: if none is given */
+void command_ls(const char *arguments);
+
+/* cat <file>: print a file */
+void command_cat(const char *arguments);
+
 #endif

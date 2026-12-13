@@ -17,8 +17,12 @@
 #define SYS_MEMORY_INFO 7
 #define SYS_SPAWN   8
 #define SYS_READ_SECTOR 9       // Debugging only, until there are files
+#define SYS_OPEN    10
+#define SYS_CLOSE   11
+#define SYS_READ_DIRECTORY 12
+#define SYS_SEEK    13
 
-/* File descriptors. For now only these, without open/close */
+// File descriptors every task starts with, all on its console
 #define STDIN   0
 #define STDOUT  1
 #define STDERR  2
@@ -41,9 +45,10 @@ INLINE_ASM("\ttrap\t#0");
 // Sleep for at least ms milliseconds (rounded up to whole timer ticks)
 #define syssleep(ms) syscall1(SYS_SLEEP,(ms))
 
-// Read up to length bytes from fd (STDIN for now) into buffer. Waits
-// until there is at least one, then returns what is available. Enter
-// is read as '\n'. Returns the number read, or -1 on error.
+// Read up to length bytes from fd into buffer. Returns the number read,
+// 0 at the end of a file, or a negative error code (errors.h). On the
+// console it waits until there is at least one, then returns what is
+// available, and Enter is read as '\n'.
 #define sysread(fd, buffer, length) syscall3(SYS_READ,(fd),(void *)(buffer),(length))
 
 // Copy information about up to capacity tasks into buf (TaskInfo, see
@@ -51,9 +56,9 @@ INLINE_ASM("\ttrap\t#0");
 // than capacity: then only the first capacity were copied.
 #define systasklist(buf, capacity) syscall2(SYS_TASKLIST,(capacity),(buf))
 
-// Write length bytes to fd (STDOUT or STDERR for now),
-// '\n' becomes "\r\n". Not mixed with other tasks' output. Returns
-// length, or -1 on error.
+// Write length bytes to fd. Returns the number written, or a negative
+// error code: -EBADF for files, which are read-only for now. On the
+// console '\n' becomes "\r\n", not mixed with other tasks' output.
 #define syswrite(fd, buffer, length) syscall3(SYS_WRITE,(fd),(void *)(buffer),(length))
 
 // Allocate the specified number of bytes. Return 0 upon failure, or a pointer to memory
@@ -75,5 +80,21 @@ INLINE_ASM("\ttrap\t#0");
 // device into buffer. Returns 0, or a negative error code. Goes away
 // when programs can read files instead.
 #define sysreadsector(device, sector, buffer) syscall3(SYS_READ_SECTOR,(device),(void *)(buffer),(sector))
+
+// Open path, "VOLUME:DIRECTORY/FILE" (names ignore case), for reading.
+// Returns the fd, or a negative error code: -ENOENT, -ENOTDIR, -EMFILE...
+#define sysopen(path) syscall1(SYS_OPEN,(int)(path))
+
+// Close fd. Returns 0, or -EBADF. Files still open are closed when the task exits
+#define sysclose(fd) syscall1(SYS_CLOSE,(fd))
+
+// Read the next entry of the directory open as fd into entry
+// (DirectoryEntry, see directory_entry.h). Returns 1, 0 when there are
+// no more, or a negative error code: -ENOTDIR if fd is not a directory.
+#define sysreaddirectory(fd, entry) syscall2(SYS_READ_DIRECTORY,(fd),(void *)(entry))
+
+// Set the position of fd, in bytes from the start (a directory: only 0,
+// to read it again). Returns the position, or a negative error code.
+#define sysseek(fd, position) syscall3(SYS_SEEK,(fd),(void *)0,(position))
 
 #endif

@@ -62,26 +62,31 @@ Console *console_default(void) {
     return default_console;
 }
 
-int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
-    if ((fd != STDIN) || (current->console == NULL)) {
-        return -EBADF;
-    }
-    if (length < 0) {
-        return -EINVAL;
-    }
-    if (length == 0) {
-        return 0;               /* Do not wait for nothing */
-    }
-    return console_read(current->console, buffer, length);
+/* The Console that file is part of: the File is not first in Console, so step back by its offset */
+static Console *console_of(File *file) {
+    return (Console *)((char *)file - offsetof(Console, file));
 }
 
-int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length) {
-    if (((fd != STDOUT) && (fd != STDERR)) || (current->console == NULL)) {
-        return -EBADF;
-    }
-    if (length < 0) {
-        return -EINVAL;
-    }
-    console_write(current->console, buffer, length);
-    return length;
+static int console_file_read(File *file, void *buffer, uint32_t length) {
+    return console_read(console_of(file), buffer, (int)length);
+}
+
+static int console_file_write(File *file, const void *buffer, uint32_t length) {
+    console_write(console_of(file), buffer, (int)length);
+    return (int)length;
+}
+
+// No seek, read_directory or lookup: not supported. No close: never freed
+static const FileOps console_file_ops = {
+    .read = console_file_read,
+    .write = console_file_write
+};
+
+File *console_file(Console *con) {
+    // Set up here rather than by each console driver. Setting it again changes nothing
+    con->file.ops = &console_file_ops;
+    con->file.position = 0;
+    con->file.size = 0;
+    con->file.is_directory = false;
+    return &con->file;
 }

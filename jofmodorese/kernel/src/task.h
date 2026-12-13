@@ -8,8 +8,10 @@
 #define TASK_STACK_SIZE 2048    /* Bytes per task */
 #define USER_STACK_SIZE 2048    /* Bytes per task */
 #define TASK_NAME_LEN   16      /* Including terminator */
+#define MAX_OPEN_FILES  8       // Per task, STDIN, STDOUT and STDERR included
 
 struct Console;
+struct File;
 
 typedef struct Task {
     uint32_t     ssp;         /* MUST be first: saved stack pointer, offset 0 in scheduler_arch.asm */
@@ -25,7 +27,8 @@ typedef struct Task {
     uint32_t    *user_stack_base;  /* Lowest address of user stack, holds STACK_MAGIC */
     char         name[TASK_NAME_LEN];  /* Copied, always zero-terminated */
     int32_t      exit_code;   /* Return value of the entry function, valid when TASK_ZOMBIE */
-    struct Console *console;     
+    struct Console *console;    // Passed on to tasks it starts
+    struct File *files[MAX_OPEN_FILES];    // Open files by fd, NULL when free (file_descriptor.c)
 } Task;
 
 /* The return value becomes the exit code of the task */

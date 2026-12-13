@@ -6,6 +6,7 @@
 #include "input.h"
 #include "char_device.h"
 #include "mutex.h"
+#include "file.h"
 
 /*
  * A console is what a task reads keys from and writes text to. The
@@ -18,6 +19,7 @@ typedef struct Console {
     CharDevice *device;         /* Output and flow control */
     Mutex write_lock;           /* One console_write at a time: output is never mixed */
     bool throttled;             /* throttle called, unthrottle not yet */
+    File file;                  // fds 0, 1 and 2 of its tasks, see console_file
 } Console;
 
 /* Throttle at this many unread characters, unthrottle below the second */
@@ -46,19 +48,10 @@ void console_set_default(Console *con);
 Console *console_default(void);
 
 /*
- * The SYS_READ system call: read up to length bytes from file
- * descriptor fd, waiting until at least one is there. For now only
- * STDIN, the console of the task. Returns the number read, -EBADF for
- * another fd or no console, or -EINVAL for a negative length.
+ * The console as a File: reading waits for keys as console_read does,
+ * writing is console_write. Shared by all tasks on the console and
+ * never closed: it lives as long as the console.
  */
-int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length);
-
-/*
- * The SYS_WRITE system call: write length bytes to file descriptor fd.
- * For now only STDOUT and STDERR, both the console of
- * the task. Returns length, -EBADF for another fd or no console, or
- * -EINVAL for a negative length.
- */
-int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length);
+File *console_file(Console *con);
 
 #endif

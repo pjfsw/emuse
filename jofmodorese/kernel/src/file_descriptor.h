@@ -1,0 +1,52 @@
+#ifndef _FILE_DESCRIPTOR_H
+#define _FILE_DESCRIPTOR_H
+
+#include "arch.h"
+#include "types.h"
+#include "task.h"
+#include "file.h"
+
+// File descriptors: the number a task uses for an open file is its place
+// in the task's files table. The system calls on them are below.
+
+/* Fill in the files table of a new task: its console on STDIN, STDOUT and STDERR, the rest free */
+void file_descriptors_init(Task *task);
+
+/* Close all open files of task, when it exits. Not with interrupts disabled */
+void file_descriptors_close_all(Task *task);
+
+/*
+ * The SYS_OPEN system call: open path ("VOLUME:DIRECTORY/FILE", see
+ * file_open) for reading. Returns the fd, -EMFILE if the table is
+ * full, or the error from file_open (-ENOENT, -ENOTDIR, ...).
+ */
+int k_open(REG("d1") const char *path);
+
+/* The SYS_CLOSE system call. Returns 0, or -EBADF */
+int k_close(REG("d1") int fd);
+
+/*
+ * The SYS_READ system call: read up to length bytes from fd. The
+ * console waits until at least one is there. Returns the number read,
+ * 0 at the end of a file, or -EBADF, -EISDIR, -EINVAL, -EIO.
+ */
+int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length);
+
+/* The SYS_WRITE system call: write length bytes to fd. Returns the number written, or -EBADF, -EINVAL */
+int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length);
+
+/*
+ * The SYS_READ_DIRECTORY system call: read the next entry of the
+ * directory open as fd. Returns 1, 0 when there are no more, or
+ * -EBADF, -ENOTDIR, -EINVAL, -EIO.
+ */
+int k_read_directory(REG("d1") int fd, REG("a1") DirectoryEntry *entry);
+
+/*
+ * The SYS_SEEK system call: set the position of fd, in bytes from the
+ * start (directories: only 0, to read them again). Returns the
+ * position, or -EBADF, -ESPIPE (the console), -EINVAL.
+ */
+int k_seek(REG("d1") int fd, REG("d2") uint32_t position);
+
+#endif

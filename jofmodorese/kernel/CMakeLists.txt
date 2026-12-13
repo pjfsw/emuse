@@ -32,6 +32,7 @@ set(C_SOURCES
     src/console.c
     src/block_device.c
     src/file_system.c
+    src/file_descriptor.c
     src/fs/fat16.c
     src/devices/bios_partition.c
     src/devices/serial.c
@@ -41,6 +42,8 @@ set(C_SOURCES
     src/apps/shell/memtest.c
     src/apps/shell/free.c
     src/apps/shell/read.c
+    src/apps/shell/ls.c
+    src/apps/shell/cat.c
     ../libc/src/string.c
     ../libc/src/stdio.c
     ../libc/src/unistd.c

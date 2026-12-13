@@ -22,6 +22,8 @@ static const Command commands[] = {
     { "free",    command_free },
     { "process", command_process },
     { "read",    command_read },
+    { "ls",      command_ls },
+    { "cat",     command_cat },
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))

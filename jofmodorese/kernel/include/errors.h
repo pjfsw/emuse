@@ -15,6 +15,8 @@
 #define ENOTDIR 20      // Not a directory
 #define EISDIR  21      // Is a directory
 #define EINVAL  22      // Invalid argument
+#define EMFILE  24      // Too many open files in the task
+#define ESPIPE  29      // Cannot seek: the console
 #define ENAMETOOLONG 36 // A name in the path is too long
 #define ENOSYS  38      // No such system call
 
