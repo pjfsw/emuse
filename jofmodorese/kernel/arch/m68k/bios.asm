@@ -9,6 +9,11 @@
 ; The BIOS is not re-entrant, so each call runs with the interrupt
 ; mask raised to at least 3: the timer (level 3) can not switch
 ; tasks during the call, while the UART (level 5) still works.
+;
+; Except the sector reads and writes: they take about 10 ms each, and
+; bios_partition.c holds its mutex around them, which keeps other
+; tasks out of the BIOS disk code (and its global MMC command
+; argument, OsMmcCmdArg) just as well, without stopping the timer.
 ;____________________________________________________________
     include "rootlib.i"
 
@@ -45,6 +50,20 @@
     rts
     endm
 
+;____________________________________________________________
+;
+; Call BIOS function \1 without raising the interrupt mask, so the
+; timer can switch tasks during the call. Only for functions that
+; the caller keeps other tasks out of with a mutex.
+;____________________________________________________________
+    macro BiosCallPreemptible
+    movem.l d2-d7/a2-a6,-(sp)
+    move.l ROOTLIB_BASE,a6
+    jsr \1(a6)
+    movem.l (sp)+,d2-d7/a2-a6
+    rts
+    endm
+
 
 ; void bios_putc(REG("d0") int c)
 _bios_putc:
@@ -73,12 +92,14 @@ _bios_mem_alloc:
     BiosCall MEMALLOC
 
 ; int bios_read_partition_sector(REG("d0") int partition, REG("d1") uint32_t sector, REG("a0") void *buffer)
+; Preemptible: only called with bios_lock held (bios_partition.c)
 _bios_read_partition_sector:
-    BiosCall DOS_READ_PART_SECTOR
+    BiosCallPreemptible DOS_READ_PART_SECTOR
 
 ; int bios_write_partition_sector(REG("d0") int partition, REG("d1") uint32_t sector, REG("a0") const void *buffer)
+; Preemptible: only called with bios_lock held (bios_partition.c)
 _bios_write_partition_sector:
-    BiosCall DOS_WRITE_PART_SECTOR
+    BiosCallPreemptible DOS_WRITE_PART_SECTOR
 
 ; int bios_partition_count(void)
 _bios_partition_count:

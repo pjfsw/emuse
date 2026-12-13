@@ -19,7 +19,9 @@ static BiosPartition partitions[MAX_BIOS_PARTITIONS];
 
 // The BIOS is not reentrant: one call at a time, for all partitions,
 // since they are all on the same card. Locked per sector, so a long
-// transfer lets other tasks get to the card in between.
+// transfer lets other tasks get to the card in between. The sector
+// calls run preemptible (bios.asm): this lock is all that keeps a
+// second task out of them, so every call to them must hold it.
 static Mutex bios_lock;
 
 /*
