@@ -35,7 +35,7 @@ python3 -I tools/make_sdcard_tests.py "$tests"
 # lines can replace files of earlier ones
 rm -rf "$staging"
 mkdir -p "$staging/sd0" "$staging/sd1"
-while read -r source target; do
+while read -r source target comment; do    # comment: anything after the target, such as "# how to build it"
     if [ -z "$source" ] || [ "${source:0:1}" = "#" ]; then
         continue
     fi
