@@ -2,3 +2,6 @@ build
 asm/.source.txt
 *.bin
 
+
+# Your own files for the emulator SD card, see sdcard/card_files.txt
+sdcard/local/
