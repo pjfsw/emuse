@@ -14,7 +14,10 @@ set(ASM_SOURCES
     asm/dos.asm
 )
 
+# The legacy build (for the legacy shell, through the BIOS): asm/ is its
+# platform layer, main_legacy.c its startup
 set(C_SOURCES
+    src/main_legacy.c
     src/edit.c
     src/console_src.c
     src/strutils.c
@@ -97,4 +100,18 @@ add_custom_command(
 
 add_custom_target(edit ALL
     DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/edit.exe
+)
+
+# The build for the new kernel, from the same sources: platform_kernel.c
+# instead of asm/, main_kernel.c instead of main_legacy.c, and crt0 and
+# the libc from the program support. edit_kernel.exe here, edit.exe on
+# the card (sdcard/card_files.txt).
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../libc/program.cmake)
+
+add_program(edit_kernel
+    src/main_kernel.c
+    src/platform_kernel.c
+    src/edit.c
+    src/console_src.c
+    src/strutils.c
 )

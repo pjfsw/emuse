@@ -12,4 +12,14 @@ size_t strlen(const char *s);
  */
 int strcmp(const char *s1, const char *s2);
 
+/*
+ * Copy at most count characters of source to destination. If source is
+ * shorter, the rest is filled with '\0'; if not, destination is not
+ * terminated. Returns destination.
+ */
+char *strncpy(char *destination, const char *source, size_t count);
+
+/* Append source to the end of destination, which must have room. Returns destination */
+char *strcat(char *destination, const char *source);
+
 #endif

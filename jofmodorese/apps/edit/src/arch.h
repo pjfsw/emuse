@@ -7,6 +7,6 @@
 #define REG(r)
 #endif
 
-#define NULL 0
+#define NULL ((void *)0)     // As in stddef.h: a macro may only be defined twice identically
 
 #endif

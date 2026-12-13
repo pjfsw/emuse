@@ -182,7 +182,8 @@ int main(int argc, char* argv[]) {
     if (strlen(args.mmcFile) > 0) {
         printf("Loading MMC file \"%s\"\n", args.mmcFile);
         loadFile(args.mmcFile, storage.data, mmcCapacity);
-        inject_file(storage.data, "build/edit/edit.exe");
+        // Not edit: the root EDIT.EXE is now the kernel build, the legacy one is
+        // in legacy/ (sdcard/card_files.txt), and injection only looks in the root
         inject_file(storage.data, "build/blinker.exe");
         inject_file(storage.data, "build/system.bin");
         inject_file(storage.data, "build/shell.exe");

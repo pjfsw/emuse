@@ -641,24 +641,20 @@ static void run(Data *data) {
     concrsleft(80);
 }
 
-typedef struct {
-    char arg[128];
-    void *env;
-} Psb;
-
-int main(REG("a1") Psb *psb) {    
-/*    if (strlen(psb->arg) > 0) {
+// Called by main in main_legacy.c or main_kernel.c, one for each build
+int editMain(char *inputFile) {
+/*    if (strlen(inputFile) > 0) {
         conputc('"');
-        conputs(psb->arg);
+        conputs(inputFile);
         conputc('"');        
         DosCtx ctx;
-        if (0 == dosCreateCtx(&ctx, psb->arg)) {
+        if (0 == dosCreateCtx(&ctx, inputFile)) {
             conputs("File open ok!");
         }
     }*/
     conputs("\x1b[?1049h");
     Data *data = &global_data;
-    dataInit(data, psb->arg);    
+    dataInit(data, inputFile);    
     run(data);
     conresetarea();
     connormal();
