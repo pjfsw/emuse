@@ -25,6 +25,14 @@ void *allocate_kernel(size_t size);
 void free_kernel(void *address);
 
 /*
+ * Allocate size bytes owned by task owner (a pid), as if it had called
+ * malloc itself: freed when that task exits. For the loader, which
+ * allocates a program's memory before its task runs. Returns NULL if
+ * there is no room. Not with interrupts disabled.
+ */
+void *allocate_for_task(size_t size, uint16_t owner);
+
+/*
  * Free every block that owner (a pid) allocated. Called when a task
  * exits, so memory it did not free is not lost. Takes the allocator's
  * mutex: not with interrupts disabled.

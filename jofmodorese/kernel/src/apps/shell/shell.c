@@ -8,6 +8,7 @@
 #include "stdio.h"
 #include "path.h"
 #include "directory_entry.h"
+#include "errors.h"
 
 #define LINE_LENGTH 64          /* Including terminator */
 
@@ -71,9 +72,9 @@ static int lister_task(void) {
         }
         sysclose(fd);
         if ((round % 100) == 0) {
-            print("lister: round ");
-            put_uint(round, 0);
-            putchar('\n');
+            //print("lister: round ");
+            //put_uint(round, 0);
+            //putchar('\n');
         }
     }
     return 0;
@@ -113,8 +114,67 @@ void command_process(const char *arguments) {
 
 
 /*
+ * Start the program called name: a path, relative to the current
+ * directory unless it has a volume or starts with '/'. If there is no
+ * such file, name with ".exe" added is tried. Returns its pid, -ENOENT
+ * if there is no such program, or the error from sysrun.
+ * Later: look in the directories of a PATH variable too.
+ */
+static int start_program(const char *name, const char *arguments) {
+    int pid = sysrun(name, arguments);
+    if (pid != -ENOENT) {
+        return pid;             // Started, or there but not a program
+    }
+    char path[PATH_SIZE];
+    size_t length = strlen(name);
+    if ((length + 4) >= PATH_SIZE) {
+        return -ENOENT;
+    }
+    for (size_t i = 0; i < length; i++) {
+        path[i] = name[i];
+    }
+    path[length] = '\0';
+    const char *ending = ".exe";
+    for (int i = 0; i < 5; i++) {
+        path[length + i] = ending[i];      // With the terminator
+    }
+    return sysrun(path, arguments);
+}
+
+/* Run the program called name and wait for it. False if there is no such program */
+static bool run_program(const char *name, const char *arguments) {
+    int pid = start_program(name, arguments);
+    if (pid == -ENOENT) {
+        return false;
+    }
+    if (pid < 0) {
+        print_error(name, pid);
+        return true;
+    }
+    int exit_code;
+    if (syswait(pid, &exit_code) < 0) {
+        return true;
+    }
+    if (exit_code == EXIT_KILLED) {
+        print(name);
+        print(": killed\n");
+    } else if (exit_code != 0) {
+        print(name);
+        print(": exit code ");
+        if (exit_code < 0) {
+            putchar('-');
+            exit_code = -exit_code;
+        }
+        put_uint(exit_code, 0);
+        putchar('\n');
+    }
+    return true;
+}
+
+/*
  * Run the command named by the first word of line, with the rest of the
- * line as its arguments. Returns false if there is no such command.
+ * line as its arguments: a built-in command, or a program. Returns false
+ * if there is neither.
  */
 static bool run_command(char *line) {
     char *arguments = line;
@@ -133,7 +193,7 @@ static bool run_command(char *line) {
             return true;
         }
     }
-    return false;
+    return run_program(line, arguments);
 }
 
 /* The prompt: the current directory, Amiga style, "SD0:text> " */

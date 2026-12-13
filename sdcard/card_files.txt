@@ -12,6 +12,7 @@
 # Built by CMake (emuse.sh)
 build/kernel/kernel.exe                 SD0:/KERNEL.EXE
 build/edit/edit.exe                     SD0:/EDIT.EXE
+build/hello/hello.exe                   SD0:/bin/hello.exe  # The first program for the new kernel
 
 # Built by hand, from the repository root, with the command after each.
 # SYSTEM.BIN is the boot menu: without it the BIOS can not boot anything

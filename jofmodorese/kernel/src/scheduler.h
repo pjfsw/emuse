@@ -44,6 +44,28 @@ Task *schedule_utask(const char *name, TaskEntry entry);
 /* As schedule_utask, for a supervisor task */
 Task *schedule_stask(const char *name, TaskEntry entry);
 
+/*
+ * Create a user task, a child of the current one, that does not run
+ * yet: the loader needs its pid before the program is in memory, so the
+ * program's memory can belong to it. Start it with task_start, or throw
+ * it away with task_discard. Returns NULL if there is no free slot or
+ * no memory for its stacks. Not with interrupts disabled.
+ */
+Task *task_create_stopped(const char *name);
+
+/*
+ * Start a task from task_create_stopped at entry, in user mode, with
+ * d0 and a0 set (the program's arguments). An rts from entry exits the
+ * task, with d0 as the exit code.
+ */
+void task_start(Task *task, void *entry, uint32_t d0, uint32_t a0);
+
+/*
+ * Throw away a task from task_create_stopped that was never started,
+ * with the memory allocated for it. Not with interrupts disabled.
+ */
+void task_discard(Task *task);
+
 
 /* Set the priority of a task (PRIORITY_LOW, PRIORITY_NORMAL, ...) */
 void task_set_priority(Task *task, uint8_t priority);

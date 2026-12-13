@@ -25,6 +25,7 @@
 #define SYS_GET_CURRENT_DIRECTORY 15
 #define SYS_WAIT    16
 #define SYS_KILL    17
+#define SYS_RUN     18
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -94,6 +95,12 @@ INLINE_ASM("\ttrap\t#0");
 // memory and children cleaned up as usual. Returns 0, or -ESRCH if there
 // is no such task, -EPERM for a supervisor task (init, idle).
 #define syskill(pid) syscall1(SYS_KILL,(pid))
+
+// Load the program in the hunk file at path and start it as a new task,
+// a child of this one, with a copy of arguments (a0, its length in d0).
+// Returns its pid, to syswait for, or a negative error code: -ENOENT,
+// -ENOEXEC if the file is not a program, -ENOMEM...
+#define sysrun(path, arguments) syscall2(SYS_RUN,(int)(path),(void *)(arguments))
 
 // Debugging only: read one 512-byte sector of block device number
 // device into buffer. Returns 0, or a negative error code. Goes away

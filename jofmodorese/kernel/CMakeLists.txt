@@ -33,6 +33,7 @@ set(C_SOURCES
     src/block_device.c
     src/file_system.c
     src/file_descriptor.c
+    src/loader.c
     src/fs/fat16.c
     src/devices/bios_partition.c
     src/devices/serial.c

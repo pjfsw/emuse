@@ -155,6 +155,8 @@ void scheduler_start(TaskEntry init) {
         bios_puts("\r\nNo free slot for init or idle task, halted\r\n");
         while (1);
     }
+    make_ready(first);
+    make_ready(idle);
     idle->priority = PRIORITY_IDLE;
     idle->base_priority = PRIORITY_IDLE;
     current = idle;
@@ -292,6 +294,9 @@ static uint16_t allocate_pid(void) {
  *   high address: task_return
  *   usp ->
  *
+ * The task does not run yet: it is created blocked, not in any queue.
+ * The caller starts it, with make_ready or task_start.
+ *
  * Returns NULL if there is no free slot.
  */
 static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_sr,
@@ -326,7 +331,7 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         t->priority = PRIORITY_NORMAL;
         t->base_priority = PRIORITY_NORMAL;
         t->mutexes_held = 0;
-        make_ready(t);
+        t->state = TASK_BLOCKED;
         t->id = (entry == idle_task) ? PID_IDLE : allocate_pid();
         t->parent_id = (current != NULL) ? current->id : PID_KERNEL;
         t->kill_requested = false;
@@ -428,8 +433,9 @@ int k_kill(REG("d1") int pid) {
 }
 
 /*
- * Create a task with stacks from the heap. Returns NULL if there is no
- * free slot or no memory. Not with interrupts disabled.
+ * Create a task with stacks from the heap, not running yet (see
+ * schedule_task). Returns NULL if there is no free slot or no memory.
+ * Not with interrupts disabled.
  */
 static Task *schedule_allocated_task(const char *name, TaskEntry entry, uint16_t initial_sr) {
     uint32_t *stack = allocate_kernel(TASK_STACK_SIZE);
@@ -445,12 +451,43 @@ static Task *schedule_allocated_task(const char *name, TaskEntry entry, uint16_t
     return task;
 }
 
+/* Make a newly created task run, if there is one */
+static Task *start_new_task(Task *task) {
+    if (task != NULL) {
+        uint16_t sr = irq_save();
+        make_ready(task);
+        irq_restore(sr);
+    }
+    return task;
+}
+
 Task *schedule_stask(const char *name, TaskEntry entry) {
-    return schedule_allocated_task(name, entry, STASK_INITIAL_SR);
+    return start_new_task(schedule_allocated_task(name, entry, STASK_INITIAL_SR));
 }
 
 Task *schedule_utask(const char *name, TaskEntry entry) {
-    return schedule_allocated_task(name, entry, UTASK_INITIAL_SR);
+    return start_new_task(schedule_allocated_task(name, entry, UTASK_INITIAL_SR));
+}
+
+Task *task_create_stopped(const char *name) {
+    return schedule_allocated_task(name, NULL, UTASK_INITIAL_SR);   // task_start gives it its entry
+}
+
+void task_start(Task *task, void *entry, uint32_t d0, uint32_t a0) {
+    uint16_t sr = irq_save();   // The scheduler must not see a half started task
+    // The context schedule_task made: d0-d7/a0-a6, then SR and PC, as rte takes them
+    uint32_t *registers = (uint32_t *)task->ssp;
+    registers[0] = d0;
+    registers[8] = a0;
+    *(uint32_t *)((uint8_t *)task->ssp + (SAVED_REGS * 4) + 2) = (uint32_t)entry;
+    make_ready(task);
+    irq_restore(sr);
+}
+
+void task_discard(Task *task) {
+    file_descriptors_close_all(task);   // Before irq_save: closing may take a mutex
+    allocator_free_all(task->id);
+    reap(task, irq_save());     // Never ran: nobody waits for it
 }
 
 int task_spawn(REG("d1") TaskEntry entry, REG("a1") const char *name) {

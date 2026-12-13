@@ -136,6 +136,10 @@ void free_kernel(void *addr) {
     release(addr, OWNER_KERNEL);
 }
 
+void *allocate_for_task(size_t size, uint16_t owner) {
+    return allocate(size, owner);
+}
+
 void allocator_free_all(uint16_t owner) {
     MemBlock *block = heap;
     MemBlock *end = advance_block(heap, heap_size);

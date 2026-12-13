@@ -42,6 +42,7 @@ static const struct {
     { ENOENT, "not found" },
     { ESRCH, "no such task" },
     { EIO, "device error" },
+    { ENOEXEC, "not a program" },
     { ENOMEM, "out of memory" },
     { ENOTDIR, "not a directory" },
     { EISDIR, "is a directory" },
