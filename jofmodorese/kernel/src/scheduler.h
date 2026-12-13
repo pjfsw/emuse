@@ -45,9 +45,11 @@ Task *schedule_utask(const char *name, TaskEntry entry);
 Task *schedule_stask(const char *name, TaskEntry entry);
 
 /*
- * Free the stacks of exited tasks (TASK_ZOMBIE) and make their slots
- * free. Their exit codes are lost, until there is a wait() to collect
- * them. Not with interrupts disabled: the allocator takes a mutex.
+ * Free the stacks of exited tasks (TASK_ZOMBIE) that nobody will wait
+ * for: those whose parent is init or the kernel, and make their slots
+ * free. A zombie with a living parent stays until the parent calls
+ * k_wait, or exits itself. Not with interrupts disabled: the allocator
+ * takes a mutex.
  */
 void scheduler_reap_zombies(void);
 
@@ -112,10 +114,18 @@ int task_list(REG("d1") int capacity, REG("a1") TaskInfo *buf);
 
 /*
  * The SYS_SPAWN system call: start entry as a new user task called
- * name. Returns its pid, or -EAGAIN if there is no free slot or no
- * memory for its stacks.
+ * name, a child of the current task. Returns its pid, or -EAGAIN if
+ * there is no free slot or no memory for its stacks. The caller should
+ * k_wait for it: until then it keeps its slot when it has exited.
  */
 int task_spawn(REG("d1") TaskEntry entry, REG("a1") const char *name);
+
+/*
+ * The SYS_WAIT system call: wait until the child task pid has exited,
+ * put its exit code in *exit_code (if not NULL) and free its slot.
+ * Returns pid, or -ECHILD if pid is not a child of the current task.
+ */
+int k_wait(REG("d1") int pid, REG("a1") int *exit_code);
 
 // THe handler of scheduler traps 
 void scheduler_trap_handler(void);

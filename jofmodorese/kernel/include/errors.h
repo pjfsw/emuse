@@ -10,6 +10,7 @@
 #define EIO      5      // I/O error: the device failed
 #define ENXIO    6      // No such device
 #define EBADF    9      // Bad file descriptor
+#define ECHILD  10      // No such child task to wait for
 #define EAGAIN  11      // Out of resources (task slots, ...), try again later
 #define ENOMEM  12      // Out of memory
 #define ENOTDIR 20      // Not a directory

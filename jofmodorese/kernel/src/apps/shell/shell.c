@@ -57,17 +57,29 @@ static void read_line(char *line) {
 }
 
 int exiting_task(void) {
-    return 0;
+    syssleep(500);              // Long enough to see the shell wait
+    return 42;                  // So the exit code shows
 }
 
 void command_process(const char *arguments) {
     int pid = sysspawn("exiting", exiting_task);
     if (pid < 0) {
-        puts("No free task slot");
+        print_error("process", pid);
         return;
     }
     print("Started pid ");
     put_uint(pid, 0);
+    print(", waiting...\n");
+    int exit_code;
+    int result = syswait(pid, &exit_code);
+    if (result < 0) {
+        print_error("wait", result);
+        return;
+    }
+    print("Pid ");
+    put_uint(pid, 0);
+    print(" exited with code ");
+    put_uint(exit_code, 0);
     putchar('\n');
 }
 

@@ -43,6 +43,11 @@ static uint32_t idle_stack[IDLE_STACK_SIZE / 4];
 static uint32_t idle_user_stack[IDLE_USER_STACK_SIZE / 4];
 
 #define PID_IDLE        0       // Idle is the kernel when nothing else runs
+#define PID_KERNEL      0       // parent_id of the tasks the kernel starts itself
+#define PID_INIT        1       // The first task: it gets the children of tasks that exit
+
+// Tasks in k_wait: woken whenever a task exits, each then looks for its own child
+static WaitQueue exit_waiters;
 
 /* Restore the context of current and run it (scheduler_arch.asm) */
 void task_run_first(void);
@@ -162,6 +167,18 @@ void task_exit(REG("d1") int code) {
     irq_save();                /* Not restored, this task never runs again */
     current->exit_code = code;
     current->state = TASK_ZOMBIE;
+    // Its children go to init, which collects them when they exit. Their
+    // parent_id must not stay: the pid can be handed out again
+    for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
+        if ((t->state != TASK_FREE) && (t->parent_id == current->id)) {
+            t->parent_id = PID_INIT;
+        }
+    }
+    // Wake the tasks waiting for a child: one of them may be waiting for this one
+    Task *waiter;
+    while ((waiter = wait_queue_take(&exit_waiters)) != NULL) {
+        make_ready(waiter);
+    }
     task_yield();               /* Never returns, a zombie is never selected */
     while (true) {};
 }
@@ -292,6 +309,7 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         t->mutexes_held = 0;
         make_ready(t);
         t->id = (entry == idle_task) ? PID_IDLE : allocate_pid();
+        t->parent_id = (current != NULL) ? current->id : PID_KERNEL;
         t->wake_tick = 0;
         t->exit_code = 0;
         t->console = current != NULL ? current->console : console_default();
@@ -307,21 +325,55 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
     return NULL;
 }
 
+/*
+ * Make the slot of zombie free, and free its stacks. Called with
+ * interrupts disabled (sr is what to restore them to): they are
+ * restored before the stacks are freed, as the allocator takes a mutex.
+ */
+static void reap(Task *zombie, uint16_t sr) {
+    uint32_t *stack = zombie->stack_base;
+    uint32_t *user_stack = zombie->user_stack_base;
+    zombie->state = TASK_FREE;
+    irq_restore(sr);
+    free_kernel(stack);
+    free_kernel(user_stack);
+}
+
 void scheduler_reap_zombies(void) {
     for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
-        uint32_t *stack = NULL;
-        uint32_t *user_stack = NULL;
         uint16_t sr = irq_save();   // The scheduler must not see a half freed task
-        if ((t->state == TASK_ZOMBIE) && (t != current)) {
-            stack = t->stack_base;
-            user_stack = t->user_stack_base;
-            t->state = TASK_FREE;
+        // Only those nobody will wait for: a living parent may still call k_wait
+        if ((t->state == TASK_ZOMBIE) && (t != current) &&
+            ((t->parent_id == PID_INIT) || (t->parent_id == PID_KERNEL))) {
+            reap(t, sr);
+        } else {
+            irq_restore(sr);
         }
-        irq_restore(sr);
-        if (stack != NULL) {        // Freed outside irq_save: the allocator takes a mutex
-            free_kernel(stack);
-            free_kernel(user_stack);
+    }
+}
+
+int k_wait(REG("d1") int pid, REG("a1") int *exit_code) {
+    uint16_t sr = irq_save();   // The child must not exit between looking and going to sleep
+    while (true) {
+        Task *child = NULL;
+        for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
+            if ((t->state != TASK_FREE) && (t->id == pid) && (t->parent_id == current->id)) {
+                child = t;
+            }
         }
+        if (child == NULL) {
+            irq_restore(sr);
+            return -ECHILD;     // No such task, or not a child of this one
+        }
+        if (child->state == TASK_ZOMBIE) {
+            int code = child->exit_code;
+            reap(child, sr);
+            if (exit_code != NULL) {
+                *exit_code = code;
+            }
+            return pid;
+        }
+        wait_on(&exit_waiters);     // Until some task exits, then look again
     }
 }
 

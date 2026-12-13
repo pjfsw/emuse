@@ -23,6 +23,7 @@
 #define SYS_SEEK    13
 #define SYS_CHANGE_DIRECTORY 14
 #define SYS_GET_CURRENT_DIRECTORY 15
+#define SYS_WAIT    16
 
 // File descriptors every task starts with, all on its console
 #define STDIN   0
@@ -75,8 +76,14 @@ INLINE_ASM("\ttrap\t#0");
 
 // Start entry (a function int entry(void)) as a new user task called
 // name, at normal priority. Its return value becomes its exit code.
-// Returns its pid, or -1 if there is no free slot.
+// Returns its pid, or a negative error code. Wait for it with syswait:
+// until then it keeps its task slot after it has exited.
 #define sysspawn(name, entry) syscall2(SYS_SPAWN,(int)(entry),(void *)(name))
+
+// Wait until the task pid, started by this task, has exited. Its exit
+// code goes into *exit_code (an int, NULL if not wanted). Returns pid,
+// or -ECHILD if pid is not a child of this task.
+#define syswait(pid, exit_code) syscall2(SYS_WAIT,(pid),(void *)(exit_code))
 
 // Debugging only: read one 512-byte sector of block device number
 // device into buffer. Returns 0, or a negative error code. Goes away

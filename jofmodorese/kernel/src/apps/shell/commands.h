@@ -12,7 +12,7 @@ void command_memtest(const char *arguments);
 /* free: show how much of the heap is used and free */
 void command_free(const char *arguments);
 
-/* process: start a test task */
+/* process: start a test task and wait for it to exit */
 void command_process(const char *arguments);
 
 /* read <sector>: show a sector of block device 0, for debugging */
