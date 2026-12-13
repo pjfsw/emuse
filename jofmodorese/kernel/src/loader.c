@@ -17,6 +17,7 @@
 #define HUNK_DEBUG          0x3F1
 #define HUNK_END            0x3F2
 #define HUNK_HEADER         0x3F3
+#define HUNK_DREL32         0x3F7       // In an executable: the same as HUNK_RELOC32SHORT (vasm -Fhunkexe writes it)
 #define HUNK_RELOC32SHORT   0x3FC
 #define HUNK_TYPE_MASK      0x3FFFFFFF  // The top bits are memory flags (chip, fast): no meaning here
 #define HUNK_SIZE_MASK      0x3FFFFFFF  // Sizes in longs. The top bits again memory flags...
@@ -190,10 +191,11 @@ static int read_hunks(Program *program) {
             break;
         case HUNK_RELOC32:
         case HUNK_RELOC32SHORT:
+        case HUNK_DREL32:
             if (hunk < 0) {
                 return -ENOEXEC;
             }
-            result = relocate(program, hunk, ((type & HUNK_TYPE_MASK) == HUNK_RELOC32SHORT));
+            result = relocate(program, hunk, ((type & HUNK_TYPE_MASK) != HUNK_RELOC32));
             break;
         case HUNK_SYMBOL:
             // Name length in longs, the name and a value, until a length of 0

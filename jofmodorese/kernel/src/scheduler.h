@@ -163,6 +163,14 @@ int k_wait(REG("d1") int pid, REG("a1") int *exit_code);
  */
 int k_kill(REG("d1") int pid);
 
+/*
+ * Called by the exception handlers (vectors.asm) when a CPU exception
+ * (address error, illegal instruction, ...) comes from a user task:
+ * reports message and the PC on the task's console, then ends the task
+ * with EXIT_FAULT, cleaned up as usual. Does not return.
+ */
+void task_fault(REG("a0") const char *message, REG("d0") uint32_t pc);
+
 // THe handler of scheduler traps 
 void scheduler_trap_handler(void);
 

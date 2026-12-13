@@ -12,6 +12,7 @@ import sys
 HUNK_NAMES = {
     0x3E9: 'CODE', 0x3EA: 'DATA', 0x3EB: 'BSS', 0x3EC: 'RELOC32',
     0x3F0: 'SYMBOL', 0x3F1: 'DEBUG', 0x3F2: 'END', 0x3F3: 'HEADER',
+    0x3F7: 'DREL32',            # In an executable: the same as RELOC32SHORT (vasm -Fhunkexe writes it)
     0x3FC: 'RELOC32SHORT',
 }
 MEMORY_FLAGS = {0: 'any', 1: 'chip', 2: 'fast', 3: 'extended'}
@@ -70,7 +71,7 @@ def main():
             count = reader.long()
             contents[hunk] = bytearray(sizes[hunk])
             print('BSS hunk %d: %d bytes of zeros' % (hunk, count * 4))
-        elif kind in (0x3EC, 0x3FC):
+        elif kind in (0x3EC, 0x3F7, 0x3FC):
             read = reader.long if kind == 0x3EC else reader.word
             while True:
                 count = read()
@@ -85,7 +86,7 @@ def main():
                     text = pointed.split(b'\0')[0].decode('latin-1') if pointed else ''
                     shown = ('  "%s"' % text) if (text.isprintable() and (len(text) >= 4)) else ''
                     print('    at %04X: hunk %d + %04X%s' % (offset, target, value, shown))
-            if (kind == 0x3FC) and (reader.offset % 4):
+            if (kind != 0x3EC) and (reader.offset % 4):
                 reader.offset += 2  # Padded to a long
         elif kind == 0x3F0:
             while True:

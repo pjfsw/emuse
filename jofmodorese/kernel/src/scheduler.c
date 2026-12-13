@@ -186,6 +186,40 @@ void task_exit(REG("d1") int code) {
     while (true) {};
 }
 
+/* Write value as 8 hex digits at text, returns the position after them */
+static char *put_hex32(char *text, uint32_t value) {
+    static const char digits[] = "0123456789ABCDEF";
+    for (int i = 7; i >= 0; i--) {
+        text[i] = digits[value & 0xF];
+        value >>= 4;
+    }
+    return text + 8;
+}
+
+/* Copy s to text, returns the position after it */
+static char *put_text(char *text, const char *s) {
+    while (*s != '\0') {
+        *text++ = *s++;
+    }
+    return text;
+}
+
+void task_fault(REG("a0") const char *message, REG("d0") uint32_t pc) {
+    // One line on the task's console, so whoever started it sees why it ended
+    if (current->console != NULL) {
+        char line[TASK_NAME_LEN + 64];  // The messages in vectors.asm are shorter than 30 characters
+        char *text = put_text(line, "\n");
+        text = put_text(text, current->name);
+        text = put_text(text, ": ");
+        text = put_text(text, message);
+        text = put_text(text, " at $");
+        text = put_hex32(text, pc);
+        text = put_text(text, ", ended\n");
+        console_write(current->console, line, text - line);
+    }
+    task_exit(EXIT_FAULT);
+}
+
 /*
  * Milliseconds to ticks, rounded up. Split in two halves so that
  * the multiplication can not overflow for any 32-bit ms.

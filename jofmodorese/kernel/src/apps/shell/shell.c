@@ -158,6 +158,8 @@ static bool run_program(const char *name, const char *arguments) {
     if (exit_code == EXIT_KILLED) {
         print(name);
         print(": killed\n");
+    } else if (exit_code == EXIT_FAULT) {
+        // The kernel has already said what happened
     } else if (exit_code != 0) {
         print(name);
         print(": exit code ");

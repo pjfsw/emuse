@@ -30,6 +30,9 @@
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
 
+// The exit code of a task ended by a CPU exception (address error, ...)
+#define EXIT_FAULT  (-11)
+
 // File descriptors every task starts with, all on its console
 #define STDIN   0
 #define STDOUT  1

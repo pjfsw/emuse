@@ -8,6 +8,10 @@
     xref _panic_group0
     xref _panic_frame
     xref _panic_stack_top
+    xref _task_fault
+
+SR_SUPERVISOR_BIT equ 5         ; S in the high byte of SR (bit 13)
+KERNEL_SR equ $2200             ; Supervisor, timer and UART accepted: as in a system call
 
     rsreset
         timer_isr:      rs.l 1
@@ -79,7 +83,9 @@ _vectors_configure:
 
 ;____________________________________________________________
 ;
-; Exception handlers, all of them end in a kernel panic
+; Exception handlers. An exception in a user task ends that task
+; (task_fault). One in the kernel itself ends in a kernel panic:
+; its state can not be trusted any more.
 ;____________________________________________________________
 bus_error_isr:            EXC_STUB msg_bus_error,group0
 address_error_isr:        EXC_STUB msg_address_error,group0
@@ -91,7 +97,7 @@ privilege_violation_isr:  EXC_STUB msg_privilege_violation,group12
 trace_isr:                EXC_STUB msg_trace,group12
 line_a_isr:               EXC_STUB msg_line_a,group12
 line_f_isr:               EXC_STUB msg_line_f,group12
-spurious_isr:             EXC_STUB msg_spurious,group12
+spurious_isr:             EXC_STUB msg_spurious,group12_panic  ; Never the fault of the interrupted task
 generic_error_isr:        EXC_STUB msg_generic,group12
 
 ;____________________________________________________________
@@ -124,10 +130,31 @@ group12:
 
 ;____________________________________________________________
 ;
+; From a user task (S clear in the stacked SR): end the task.
+; This runs on its own supervisor stack, as a system call does,
+; so interrupts can be on again. task_fault does not return.
+;____________________________________________________________
+common_handler:
+    btst #SR_SUPERVISOR_BIT,(a0)
+    bne.s panic_handler
+    move.l 2(a0),d0             ; The PC
+    move.l _panic_msg,a0        ; What happened
+    move.w #KERNEL_SR,sr
+    jsr _task_fault
+.never:
+    bra.s .never
+
+group12_panic:
+    movem.l d0-d7/a0-a6,_panic_regs
+    clr.l _panic_group0
+    move.l sp,a0                ; a0 -> SR/PC
+
+;____________________________________________________________
+;
 ; Leave the stack of the failing code (it may be what caused
 ; the exception) and print the panic on a stack of its own.
 ;____________________________________________________________
-common_handler:
+panic_handler:
     move.l a0,_panic_frame
     move.l _panic_stack_top,sp
     jsr _kpanic                 ; Prints everything, never returns
