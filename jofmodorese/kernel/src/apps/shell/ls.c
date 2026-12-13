@@ -16,6 +16,9 @@ void command_ls(const char *arguments) {
     DirectoryEntry entry;
     int result;
     while ((result = sysreaddirectory(fd, &entry)) > 0) {
+        if (entry.is_hidden) {
+            continue;           // Later: shown with -a, once the shell splits arguments
+        }
         if (entry.is_directory) {
             put_padded("", SIZE_WIDTH - 3);
             print("Dir");

@@ -80,4 +80,9 @@ for index in 0 1; do
     fi
 done
 
+# Attributes a host folder can not hold
+if [ -f "$staging/sd0/test/hidden.txt" ]; then
+    mattrib -i "${image}@@$(( ${partition_starts[0]} * sector_size ))" +h ::/test/hidden.txt
+fi
+
 echo "Made $image from $staging"

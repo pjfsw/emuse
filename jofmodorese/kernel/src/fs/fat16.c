@@ -34,6 +34,7 @@
 #define ENTRY_END               0x00        // First name byte: no more entries after this one
 #define ENTRY_DELETED           0xE5        // First name byte: a deleted entry
 #define ENTRY_STORED_E5         0x05        // First name byte: a name that really starts with 0xE5
+#define ATTRIBUTE_HIDDEN        0x02        // Windows sets it on "System Volume Information"
 #define ATTRIBUTE_VOLUME_LABEL  0x08        // Also set in all long name parts
 #define ATTRIBUTE_DIRECTORY     0x10
 #define ATTRIBUTE_LONG_NAME     0x0F        // A long name part: read-only, hidden, system and volume label
@@ -387,6 +388,7 @@ static int fat16_read_directory(File *file, DirectoryEntry *entry) {
             get_entry_name(raw, entry->name);       // No long name: the 8.3 one
         }
         entry->is_directory = is_directory_entry(raw);
+        entry->is_hidden = ((raw[ENTRY_ATTRIBUTES] & ATTRIBUTE_HIDDEN) != 0);
         entry->size = entry->is_directory ? 0 : get_little_endian32(&raw[ENTRY_SIZE]);
     }
     return result;

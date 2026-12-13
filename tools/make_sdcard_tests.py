@@ -23,6 +23,7 @@ lower.txt              long name, lower case
 Mixed Case With Spaces.txt         long name with spaces
 a name that is much longer ...     long name over 63 characters: shown by its 8.3 name
 raksmorgas.txt (with a ring and umlauts)   not ASCII: shown by its 8.3 name
+hidden.txt             the hidden attribute (set by tools/make_sdcard.sh): not listed by ls
 '''
 
 
@@ -52,6 +53,7 @@ def main():
     write(folder, 'a name that is much longer than sixty-three characters, so the 8.3 name is used.txt',
           b'The long name does not fit in FILE_NAME_SIZE: listed by its 8.3 name\n')
     write(folder, 'räksmörgås.txt', b'Not ASCII: listed by its 8.3 name\n')
+    write(folder, 'hidden.txt', b'Hidden: ls does not list this file, but it can be opened\n')
 
 
 if __name__ == '__main__':

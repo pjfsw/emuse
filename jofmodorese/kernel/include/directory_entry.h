@@ -11,6 +11,7 @@ typedef struct {
     char     name[FILE_NAME_SIZE];
     uint32_t size;              // In bytes, 0 for directories
     bool     is_directory;
+    bool     is_hidden;         // Not listed by ls (FAT: the hidden attribute)
 } DirectoryEntry;
 
 #endif

@@ -18,7 +18,7 @@ void command_process(const char *arguments);
 /* read <sector>: show a sector of block device 0, for debugging */
 void command_read(const char *arguments);
 
-/* ls [directory]: list a directory, the current one if none is given */
+/* ls [directory]: list a directory, the current one if none is given. Hidden entries are left out */
 void command_ls(const char *arguments);
 
 /* cat <file>: print a file */
