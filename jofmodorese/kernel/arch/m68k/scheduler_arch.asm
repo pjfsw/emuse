@@ -40,6 +40,8 @@
 
 TASK_SSP equ 0                  ; Offset of ssp in Task
 TASK_USP equ 4                  ; Offset of usp in Task
+TASK_KILL_REQUESTED equ 8       ; Offset of kill_requested in Task
+SR_SUPERVISOR_BIT equ 5         ; S in the high byte of SR (bit 13)
 SAVED_SR equ 15*4               ; Offset of the stacked SR after SaveRegisters
 SR_MASK  equ $0700              ; Interrupt mask bits of SR
 TIMER_MASK equ $0300            ; Mask that blocks the timer (level 3)
@@ -82,9 +84,28 @@ ENOSYS   equ 38                 ; No such system call, as in errors.h
 
 ;____________________________________________________________
 ;
+; The safe point for k_kill: if current has been killed and the
+; exception frame at \1(sp) goes back to user mode, make it continue
+; in _task_killed instead, which exits. In supervisor mode the task is
+; in the middle of kernel work: it gets here again when that is done.
+; Uses a0.
+;____________________________________________________________
+    macro CheckKilled
+    move.l _current,a0
+    tst.b TASK_KILL_REQUESTED(a0)
+    beq.s .alive\@
+    btst #SR_SUPERVISOR_BIT,\1(sp)
+    bne.s .alive\@
+    move.l #_task_killed,\1+2(sp)  ; The PC in the frame
+.alive\@:
+    endm
+
+;____________________________________________________________
+;
 ; Restore the registers and continue the task
 ;____________________________________________________________
     macro RestoreRegisters
+    CheckKilled SAVED_SR        ; a0 is restored below
     movem.l (sp)+,d0-d7/a0-a6
     rte                         ; Restores SR and PC
     endm
@@ -172,7 +193,19 @@ _scheduler_trap_handler:
     lea _syscall_table,a0
     move.l (a0,d0.l),a0
     jsr (a0)
+    CheckKilled 0               ; a0 is not kept by system calls
     rte
 .unknown:
     moveq #-ENOSYS,d0
     rte
+
+;____________________________________________________________
+;
+; Where a killed task continues in user mode (see CheckKilled):
+; the exit system call, as if the program had called
+; sysexit(EXIT_KILLED) itself.
+;____________________________________________________________
+_task_killed:
+    moveq #-9,d1                ; EXIT_KILLED, syscall.h
+    moveq #0,d0                 ; SYS_EXIT
+    trap #0                     ; Does not return

@@ -24,7 +24,10 @@ int input_read(Input *input, uint8_t *buffer, int length) {
     int count = 0;
     uint16_t sr = irq_save();   /* No character may arrive between the check and wait_on */
     while (is_empty(input)) {
-        wait_on(&input->queue);
+        if (!wait_on_interruptible(&input->queue)) {
+            irq_restore(sr);
+            return 0;           // Killed: the task exits on its way back to user mode
+        }
     }
     while (count < length && !is_empty(input)) {
         buffer[count++] = input->buffer[input->rd++];

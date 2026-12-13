@@ -21,5 +21,21 @@ Task *wait_queue_take(WaitQueue *queue) {
     return task;
 }
 
-
-
+void wait_queue_remove(WaitQueue *queue, Task *task) {
+    Task *previous = NULL;
+    for (Task *t = queue->head; t != NULL; t = t->next) {
+        if (t == task) {
+            if (previous == NULL) {
+                queue->head = t->next;
+            } else {
+                previous->next = t->next;
+            }
+            if (queue->tail == t) {
+                queue->tail = previous;
+            }
+            t->next = NULL;
+            return;
+        }
+        previous = t;
+    }
+}

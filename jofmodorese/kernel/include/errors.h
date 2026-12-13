@@ -6,7 +6,10 @@
 // Drivers translate their own hardware errors (BIOS, MMC, ATA, ...)
 // into these, so nothing above a driver sees hardware details.
 
+#define EPERM    1      // Not allowed: supervisor tasks can not be killed
 #define ENOENT   2      // No such file or directory
+#define ESRCH    3      // No such task
+#define EINTR    4      // Interrupted: the task was killed while waiting
 #define EIO      5      // I/O error: the device failed
 #define ENXIO    6      // No such device
 #define EBADF    9      // Bad file descriptor

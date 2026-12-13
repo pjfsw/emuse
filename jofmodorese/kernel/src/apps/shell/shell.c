@@ -7,6 +7,7 @@
 #include "string.h"
 #include "stdio.h"
 #include "path.h"
+#include "directory_entry.h"
 
 #define LINE_LENGTH 64          /* Including terminator */
 
@@ -27,6 +28,7 @@ static const Command commands[] = {
     { "cat",     command_cat },
     { "cd",      command_cd },
     { "pwd",     command_pwd },
+    { "kill",    command_kill },
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
@@ -56,7 +58,33 @@ static void read_line(char *line) {
     }
 }
 
+/*
+ * A badly behaved background task: lists the root directory over and
+ * over, for ever, and prints a line every 100 rounds. Find it with ps,
+ * end it with kill.
+ */
+static int lister_task(void) {
+    DirectoryEntry entry;
+    for (unsigned int round = 1; ; round++) {
+        int fd = sysopen("SD0:");
+        while (sysreaddirectory(fd, &entry) > 0) {
+        }
+        sysclose(fd);
+        if ((round % 100) == 0) {
+            print("lister: round ");
+            put_uint(round, 0);
+            putchar('\n');
+        }
+    }
+    return 0;
+}
+
 int exiting_task(void) {
+    // Starts the lister and exits without waiting for it: it becomes an orphan, a child of init
+    int pid = sysspawn("lister", lister_task);
+    print("Started lister, pid ");
+    put_uint(pid, 0);
+    putchar('\n');
     syssleep(500);              // Long enough to see the shell wait
     return 42;                  // So the exit code shows
 }

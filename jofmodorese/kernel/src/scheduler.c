@@ -19,6 +19,7 @@
 #define STACK_MAGIC     0xDEADBEEF
 #define STASK_INITIAL_SR 0x2200  // Supervisor mode, interrupt mask 2 (see isr_configure)
 #define UTASK_INITIAL_SR 0x0200  // User mode
+#define SR_SUPERVISOR    0x2000  // The S bit
 #define SAVED_REGS      15      /* d0-d7/a0-a6, see scheduler_arch.asm */
 
 Task *current;
@@ -44,7 +45,7 @@ static uint32_t idle_user_stack[IDLE_USER_STACK_SIZE / 4];
 
 #define PID_IDLE        0       // Idle is the kernel when nothing else runs
 #define PID_KERNEL      0       // parent_id of the tasks the kernel starts itself
-#define PID_INIT        1       // The first task: it gets the children of tasks that exit
+#define PID_INIT        1       // The first task: it gets the children of tasks that exit, and collects them
 
 // Tasks in k_wait: woken whenever a task exits, each then looks for its own child
 static WaitQueue exit_waiters;
@@ -194,6 +195,10 @@ static uint32_t ms_to_ticks(uint32_t ms) {
 
 void task_sleep_ticks(uint32_t ticks) {
     uint16_t sr = irq_save();   /* The timer must not see a half updated task */
+    if (current->kill_requested) {
+        irq_restore(sr);
+        return;                 // Killed: back to user mode at once, to exit
+    }
     current->wake_tick = jiffies + ticks;
     current->state = TASK_SLEEPING;
     task_yield();               /* Returns when woken and selected again */
@@ -213,9 +218,23 @@ void task_return(REG("d0") int code) {
 void wait_on(WaitQueue *queue) {
     uint16_t sr = irq_save();   // The timer must not see a half updated task 
     current->state = TASK_BLOCKED;
+    current->waiting_in = queue;
     wait_queue_add(queue, current);
     task_yield();               // Returns when woken and selected again 
+    current->waiting_in = NULL;
     irq_restore(sr);
+}
+
+bool wait_on_interruptible(WaitQueue *queue) {
+    uint16_t sr = irq_save();   // k_kill must not come between the check and the wait
+    if (!current->kill_requested) {
+        current->interruptible = true;
+        wait_on(queue);
+        current->interruptible = false;
+    }
+    bool alive = !current->kill_requested;
+    irq_restore(sr);
+    return alive;
 }
 
 void wake_up_next(WaitQueue *queue) {
@@ -310,6 +329,10 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         make_ready(t);
         t->id = (entry == idle_task) ? PID_IDLE : allocate_pid();
         t->parent_id = (current != NULL) ? current->id : PID_KERNEL;
+        t->kill_requested = false;
+        t->is_supervisor = ((initial_sr & SR_SUPERVISOR) != 0);
+        t->interruptible = false;
+        t->waiting_in = NULL;
         t->wake_tick = 0;
         t->exit_code = 0;
         t->console = current != NULL ? current->console : console_default();
@@ -339,51 +362,76 @@ static void reap(Task *zombie, uint16_t sr) {
     free_kernel(user_stack);
 }
 
-void scheduler_reap_zombies(void) {
-    for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
-        uint16_t sr = irq_save();   // The scheduler must not see a half freed task
-        // Only those nobody will wait for: a living parent may still call k_wait
-        if ((t->state == TASK_ZOMBIE) && (t != current) &&
-            ((t->parent_id == PID_INIT) || (t->parent_id == PID_KERNEL))) {
-            reap(t, sr);
-        } else {
-            irq_restore(sr);
-        }
-    }
-}
-
 int k_wait(REG("d1") int pid, REG("a1") int *exit_code) {
     uint16_t sr = irq_save();   // The child must not exit between looking and going to sleep
     while (true) {
-        Task *child = NULL;
+        bool has_child = false;
+        Task *exited = NULL;    // A child to collect
         for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
-            if ((t->state != TASK_FREE) && (t->id == pid) && (t->parent_id == current->id)) {
-                child = t;
+            if ((t->state != TASK_FREE) && (t->parent_id == current->id) &&
+                ((pid == WAIT_ANY) || (t->id == pid))) {
+                has_child = true;
+                if (t->state == TASK_ZOMBIE) {
+                    exited = t;
+                }
             }
         }
-        if (child == NULL) {
+        if (!has_child) {
             irq_restore(sr);
             return -ECHILD;     // No such task, or not a child of this one
         }
-        if (child->state == TASK_ZOMBIE) {
-            int code = child->exit_code;
-            reap(child, sr);
+        if (exited != NULL) {
+            int exited_pid = exited->id;
+            int code = exited->exit_code;
+            reap(exited, sr);
             if (exit_code != NULL) {
                 *exit_code = code;
             }
-            return pid;
+            return exited_pid;
         }
-        wait_on(&exit_waiters);     // Until some task exits, then look again
+        if (!wait_on_interruptible(&exit_waiters)) {   // Until some task exits, then look again
+            irq_restore(sr);
+            return -EINTR;      // Killed while waiting
+        }
     }
 }
 
+int k_kill(REG("d1") int pid) {
+    uint16_t sr = irq_save();   // The task must not change state while it is marked
+    Task *task = NULL;
+    for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
+        if ((t->state != TASK_FREE) && (t->state != TASK_ZOMBIE) && (t->id == pid)) {
+            task = t;
+        }
+    }
+    if (task == NULL) {
+        irq_restore(sr);
+        return -ESRCH;
+    }
+    if (task->is_supervisor) {
+        // Part of the kernel. It could not be ended anyway: it never
+        // returns to user mode, where a killed task exits
+        irq_restore(sr);
+        return -EPERM;
+    }
+    task->kill_requested = true;
+    // Wake it if it could wait for ever. A task waiting for a mutex is not
+    // woken: that wait is short, and it is in the middle of kernel work
+    if (task->state == TASK_SLEEPING) {
+        make_ready(task);
+    } else if ((task->state == TASK_BLOCKED) && task->interruptible) {
+        wait_queue_remove(task->waiting_in, task);
+        make_ready(task);
+    }
+    irq_restore(sr);
+    return 0;
+}
+
 /*
- * Create a task with stacks from the heap, after reaping zombies so
- * their slots and stacks can be reused. Returns NULL if there is no
+ * Create a task with stacks from the heap. Returns NULL if there is no
  * free slot or no memory. Not with interrupts disabled.
  */
 static Task *schedule_allocated_task(const char *name, TaskEntry entry, uint16_t initial_sr) {
-    scheduler_reap_zombies();
     uint32_t *stack = allocate_kernel(TASK_STACK_SIZE);
     uint32_t *user_stack = allocate_kernel(USER_STACK_SIZE);
     Task *task = NULL;

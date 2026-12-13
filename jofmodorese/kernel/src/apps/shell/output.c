@@ -38,7 +38,9 @@ static const struct {
     int error;
     const char *message;
 } error_messages[] = {
+    { EPERM, "not allowed" },
     { ENOENT, "not found" },
+    { ESRCH, "no such task" },
     { EIO, "device error" },
     { ENOMEM, "out of memory" },
     { ENOTDIR, "not a directory" },

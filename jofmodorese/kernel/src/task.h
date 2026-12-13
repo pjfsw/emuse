@@ -17,6 +17,11 @@ struct File;
 typedef struct Task {
     uint32_t     ssp;         /* MUST be first: saved stack pointer, offset 0 in scheduler_arch.asm */
     uint32_t     usp;         /* MUST be second: saved user stack pointer, offset 4 in scheduler_arch.asm */
+    uint8_t      kill_requested;    // MUST be third, offset 8 in scheduler_arch.asm: k_kill was called, exit
+                                    // when it next returns to user mode
+    bool         interruptible;     // In wait_on_interruptible: k_kill may take it out of the queue
+    struct WaitQueue *waiting_in;   // The queue wait_on put it in, NULL when not waiting
+    bool         is_supervisor;     // Runs in supervisor mode, part of the kernel (init, idle): can not be killed
     struct Task *next;        /* Ready queue / wait queue link */
     TaskState    state;       
     uint8_t      priority;      /* Used by the scheduler: base_priority, or higher while inherited */

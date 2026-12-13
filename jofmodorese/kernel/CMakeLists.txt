@@ -45,6 +45,7 @@ set(C_SOURCES
     src/apps/shell/ls.c
     src/apps/shell/cat.c
     src/apps/shell/cd.c
+    src/apps/shell/kill.c
     ../libc/src/string.c
     ../libc/src/stdio.c
     ../libc/src/unistd.c

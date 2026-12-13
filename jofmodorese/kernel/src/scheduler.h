@@ -44,14 +44,6 @@ Task *schedule_utask(const char *name, TaskEntry entry);
 /* As schedule_utask, for a supervisor task */
 Task *schedule_stask(const char *name, TaskEntry entry);
 
-/*
- * Free the stacks of exited tasks (TASK_ZOMBIE) that nobody will wait
- * for: those whose parent is init or the kernel, and make their slots
- * free. A zombie with a living parent stays until the parent calls
- * k_wait, or exits itself. Not with interrupts disabled: the allocator
- * takes a mutex.
- */
-void scheduler_reap_zombies(void);
 
 /* Set the priority of a task (PRIORITY_LOW, PRIORITY_NORMAL, ...) */
 void task_set_priority(Task *task, uint8_t priority);
@@ -95,6 +87,14 @@ void task_sleep(REG("d1") uint32_t ms);
 // Wait until woken up by queue
 void wait_on(WaitQueue *queue);
 
+/*
+ * As wait_on, for waits that may last for ever (keys, a child): k_kill
+ * ends them. Returns false, at once or after waiting, if the task has
+ * been killed: the caller should give up and return to user mode,
+ * where it exits.
+ */
+bool wait_on_interruptible(WaitQueue *queue);
+
 // Wake up the next task in queue
 void wake_up_next(WaitQueue *queue);
 
@@ -122,10 +122,24 @@ int task_spawn(REG("d1") TaskEntry entry, REG("a1") const char *name);
 
 /*
  * The SYS_WAIT system call: wait until the child task pid has exited,
- * put its exit code in *exit_code (if not NULL) and free its slot.
- * Returns pid, or -ECHILD if pid is not a child of the current task.
+ * or any child for WAIT_ANY, put its exit code in *exit_code (if not
+ * NULL) and free its slot. An exited child keeps its slot until then,
+ * or until its parent exits: init then collects it. Returns the pid of
+ * the child, -ECHILD if there is no such child, or -EINTR if the
+ * waiting task was killed.
  */
 int k_wait(REG("d1") int pid, REG("a1") int *exit_code);
+
+/*
+ * The SYS_KILL system call: end task pid, as kill -9 does in Unix. It
+ * exits with code EXIT_KILLED when it next returns to user mode, through
+ * the normal task_exit: its files, memory and children are cleaned up.
+ * A sleeping task, or one waiting for keys or a child, is woken for it.
+ * Supervisor tasks (init, idle) are part of the kernel and can not be
+ * killed. Returns 0, -ESRCH if there is no such task, or -EPERM for a
+ * supervisor task.
+ */
+int k_kill(REG("d1") int pid);
 
 // THe handler of scheduler traps 
 void scheduler_trap_handler(void);

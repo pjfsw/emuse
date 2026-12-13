@@ -24,6 +24,10 @@
 #define SYS_CHANGE_DIRECTORY 14
 #define SYS_GET_CURRENT_DIRECTORY 15
 #define SYS_WAIT    16
+#define SYS_KILL    17
+
+// The exit code of a task ended by syskill
+#define EXIT_KILLED (-9)
 
 // File descriptors every task starts with, all on its console
 #define STDIN   0
@@ -80,10 +84,16 @@ INLINE_ASM("\ttrap\t#0");
 // until then it keeps its task slot after it has exited.
 #define sysspawn(name, entry) syscall2(SYS_SPAWN,(int)(entry),(void *)(name))
 
-// Wait until the task pid, started by this task, has exited. Its exit
-// code goes into *exit_code (an int, NULL if not wanted). Returns pid,
-// or -ECHILD if pid is not a child of this task.
+// Wait until the task pid, started by this task, has exited, or any of
+// them for WAIT_ANY. Its exit code goes into *exit_code (an int, NULL if
+// not wanted). Returns the pid, or -ECHILD if there is no such child.
+#define WAIT_ANY    (-1)
 #define syswait(pid, exit_code) syscall2(SYS_WAIT,(pid),(void *)(exit_code))
+
+// End task pid, as kill -9: it exits with code EXIT_KILLED, its files,
+// memory and children cleaned up as usual. Returns 0, or -ESRCH if there
+// is no such task, -EPERM for a supervisor task (init, idle).
+#define syskill(pid) syscall1(SYS_KILL,(pid))
 
 // Debugging only: read one 512-byte sector of block device number
 // device into buffer. Returns 0, or a negative error code. Goes away

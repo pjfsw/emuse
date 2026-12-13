@@ -12,7 +12,7 @@ void command_memtest(const char *arguments);
 /* free: show how much of the heap is used and free */
 void command_free(const char *arguments);
 
-/* process: start a test task and wait for it to exit */
+/* process: start a test task, which starts a lister that never stops, and wait for the test task */
 void command_process(const char *arguments);
 
 /* read <sector>: show a sector of block device 0, for debugging */
@@ -29,5 +29,8 @@ void command_cd(const char *arguments);
 
 /* pwd: show the current directory */
 void command_pwd(const char *arguments);
+
+/* kill <pid>: end a task, as kill -9 */
+void command_kill(const char *arguments);
 
 #endif

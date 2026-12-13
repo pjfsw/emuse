@@ -31,6 +31,7 @@ const Syscall syscall_table[] = {
     [SYS_SEEK] = (Syscall)k_seek,
     [SYS_CHANGE_DIRECTORY] = (Syscall)k_change_directory,
     [SYS_GET_CURRENT_DIRECTORY] = (Syscall)k_get_current_directory,
-    [SYS_WAIT] = (Syscall)k_wait
+    [SYS_WAIT] = (Syscall)k_wait,
+    [SYS_KILL] = (Syscall)k_kill
 };
 const uint32_t syscall_count = sizeof(syscall_table) / sizeof(syscall_table[0]);
