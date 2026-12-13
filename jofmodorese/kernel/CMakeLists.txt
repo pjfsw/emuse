@@ -31,6 +31,8 @@ set(C_SOURCES
     src/input.c
     src/console.c
     src/block_device.c
+    src/file_system.c
+    src/fs/fat16.c
     src/devices/bios_partition.c
     src/devices/serial.c
     src/apps/shell/shell.c

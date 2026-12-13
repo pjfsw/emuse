@@ -12,7 +12,10 @@
 #define EBADF    9      // Bad file descriptor
 #define EAGAIN  11      // Out of resources (task slots, ...), try again later
 #define ENOMEM  12      // Out of memory
+#define ENOTDIR 20      // Not a directory
+#define EISDIR  21      // Is a directory
 #define EINVAL  22      // Invalid argument
+#define ENAMETOOLONG 36 // A name in the path is too long
 #define ENOSYS  38      // No such system call
 
 #endif

@@ -1,0 +1,433 @@
+#include "fat16.h"
+#include "errors.h"
+#include "../allocator.h"
+#include "../mutex.h"
+
+// Read-only FAT16. Everything on disk is little endian, and 16- and 32-bit
+// fields may be at odd addresses, which the 68000 cannot read in one go:
+// fields are put together from bytes.
+
+#define SECTOR_SHIFT            9           // log2 of SECTOR_SIZE
+#define DIRECTORY_ENTRY_SIZE    32
+#define FIRST_CLUSTER           2           // Clusters 0 and 1 do not exist: the data area starts with 2
+#define END_OF_CHAIN            0xFFF8      // FAT entries from here up mark the last cluster of a chain
+#define FAT_ENTRIES_PER_SECTOR  256         // Two bytes each
+#define MIN_CLUSTERS            4085        // Fewer is FAT12
+#define MAX_CLUSTERS            65524       // More is FAT32
+
+// Boot sector fields (the BIOS parameter block)
+#define BOOT_SECTORS_PER_CLUSTER 0x0d       // 8 bits
+#define BOOT_RESERVED_SECTORS   0x0e        // 16 bits: the sectors before the first FAT
+#define BOOT_FAT_COUNT          0x10        // 8 bits: usually 2 copies
+#define BOOT_ROOT_ENTRIES       0x11        // 16 bits
+#define BOOT_TOTAL_SECTORS_16   0x13        // 16 bits, 0 if it does not fit: then the 32-bit field
+#define BOOT_SECTORS_PER_FAT    0x16        // 16 bits
+#define BOOT_TOTAL_SECTORS_32   0x20        // 32 bits
+
+// Directory entry fields
+#define ENTRY_NAME_LENGTH       8           // "FILE    TXT": 8 name characters, then 3 for the extension
+#define ENTRY_FULL_NAME_LENGTH  11
+#define ENTRY_ATTRIBUTES        11
+#define ENTRY_CLUSTER           26          // 16 bits: first cluster
+#define ENTRY_SIZE              28          // 32 bits: size in bytes
+#define ENTRY_END               0x00        // First name byte: no more entries after this one
+#define ENTRY_DELETED           0xE5        // First name byte: a deleted entry
+#define ENTRY_STORED_E5         0x05        // First name byte: a name that really starts with 0xE5
+#define ATTRIBUTE_VOLUME_LABEL  0x08        // Also set in all long name parts
+#define ATTRIBUTE_DIRECTORY     0x10
+
+// A mounted FAT16 volume
+typedef struct {
+    FileSystem file_system;     // MUST be first: the FileSystem * is cast back to Fat16Volume *
+    Mutex    lock;              // One task at a time uses the buffers and the open files' positions
+    uint32_t fat_start;         // First sector of the first FAT
+    uint32_t root_start;        // First sector of the fixed root directory area
+    uint32_t root_size;         // Size of the root directory area in bytes
+    uint32_t data_start;        // First sector of cluster 2
+    uint32_t cluster_count;
+    uint8_t  sectors_per_cluster;
+    uint8_t  cluster_shift;     // log2 of the cluster size in bytes
+    uint32_t fat_sector_number; // The FAT sector in fat_sector, 0 if none (sector 0 is never in the FAT)
+    uint8_t  fat_sector[SECTOR_SIZE];   // The last FAT sector used: following a chain mostly stays in it
+    uint8_t  sector[SECTOR_SIZE];       // For the boot sector, and for reads of part of a sector
+} Fat16Volume;
+
+// An open FAT16 file or directory
+typedef struct {
+    File file;                  // MUST be first: the File * is cast back to Fat16File *
+    Fat16Volume *volume;
+    uint16_t start_cluster;     // 0 for a directory: the fixed root directory area, which has no clusters
+    uint16_t current_cluster;   // The cluster that holds the position...
+    uint32_t current_index;     // ...and its place in the chain, 0 for start_cluster
+} Fat16File;
+
+static const FileOps fat16_file_ops;
+
+static uint16_t get_little_endian16(const uint8_t *bytes) {
+    return bytes[0] | (bytes[1] << 8);
+}
+
+static uint32_t get_little_endian32(const uint8_t *bytes) {
+    return get_little_endian16(bytes) | ((uint32_t)get_little_endian16(bytes + 2) << 16);
+}
+
+static char to_upper(char c) {
+    return ((c >= 'a') && (c <= 'z')) ? (c - 'a' + 'A') : c;
+}
+
+/* True if the two names are the same, ignoring case: FAT keeps names in upper case */
+static bool names_equal(const char *a, const char *b) {
+    while ((*a != '\0') && (to_upper(*a) == to_upper(*b))) {
+        a++;
+        b++;
+    }
+    return (*a == *b);
+}
+
+static int read_sector(Fat16Volume *volume, uint32_t sector, void *buffer) {
+    BlockDevice *device = volume->file_system.device;
+    return device->ops->read(device, sector, buffer, 1);
+}
+
+/* True if cluster is in the data area */
+static bool is_valid_cluster(Fat16Volume *volume, uint16_t cluster) {
+    return (cluster >= FIRST_CLUSTER) && (cluster < (volume->cluster_count + FIRST_CLUSTER));
+}
+
+/*
+ * The FAT entry of cluster: the next cluster of its chain, END_OF_CHAIN
+ * or more for the last one. Or a negative error code. Lock held.
+ */
+static int next_cluster(Fat16Volume *volume, uint16_t cluster) {
+    uint32_t sector = volume->fat_start + (cluster / FAT_ENTRIES_PER_SECTOR);
+    if (sector != volume->fat_sector_number) {
+        int result = read_sector(volume, sector, volume->fat_sector);
+        if (result < 0) {
+            volume->fat_sector_number = 0;      // Half read: not valid
+            return result;
+        }
+        volume->fat_sector_number = sector;
+    }
+    return get_little_endian16(&volume->fat_sector[(cluster % FAT_ENTRIES_PER_SECTOR) * 2]);
+}
+
+/*
+ * Find the sector that holds the position of fat_file, following the
+ * cluster chain. Returns 1 and the sector in *sector, 0 at the end of
+ * the root area or the chain, or a negative error code. Lock held.
+ */
+static int locate(Fat16File *fat_file, uint32_t *sector) {
+    Fat16Volume *volume = fat_file->volume;
+    uint32_t position = fat_file->file.position;
+    if (fat_file->start_cluster == 0) {
+        if ((!fat_file->file.is_directory) || (position >= volume->root_size)) {
+            return 0;           // An empty file, or past the root area
+        }
+        *sector = volume->root_start + (position >> SECTOR_SHIFT);
+        return 1;
+    }
+
+    uint32_t index = position >> volume->cluster_shift;
+    if (index < fat_file->current_index) {
+        fat_file->current_cluster = fat_file->start_cluster;   // Backwards: follow the chain from the start
+        fat_file->current_index = 0;
+    }
+    while (true) {
+        if (!is_valid_cluster(volume, fat_file->current_cluster)) {
+            return -EIO;        // A broken chain
+        }
+        if (fat_file->current_index == index) {
+            break;
+        }
+        int next = next_cluster(volume, fat_file->current_cluster);
+        if (next < 0) {
+            return next;
+        }
+        if (next >= END_OF_CHAIN) {
+            return 0;
+        }
+        fat_file->current_cluster = next;
+        fat_file->current_index++;
+    }
+    uint32_t cluster_sector = (uint32_t)(fat_file->current_cluster - FIRST_CLUSTER) << (volume->cluster_shift - SECTOR_SHIFT);
+    uint32_t sector_in_cluster = (position >> SECTOR_SHIFT) & (volume->sectors_per_cluster - 1);
+    *sector = volume->data_start + cluster_sector + sector_in_cluster;
+    return 1;
+}
+
+/*
+ * Read up to length bytes from the position of fat_file into buffer,
+ * and move the position on. Works for files and directories alike.
+ * Returns the number read, fewer at the end of the root area or the
+ * chain, or a negative error code. Lock held.
+ */
+static int read_data(Fat16File *fat_file, uint8_t *buffer, uint32_t length) {
+    Fat16Volume *volume = fat_file->volume;
+    uint32_t done = 0;
+    while (done < length) {
+        uint32_t sector;
+        int result = locate(fat_file, &sector);
+        if (result <= 0) {
+            return (result < 0) ? result : (int)done;
+        }
+        uint32_t offset = fat_file->file.position & (SECTOR_SIZE - 1);
+        uint32_t part = SECTOR_SIZE - offset;
+        if (part > (length - done)) {
+            part = length - done;
+        }
+        if (part == SECTOR_SIZE) {
+            result = read_sector(volume, sector, buffer + done);   // A whole sector: straight into the buffer
+        } else {
+            result = read_sector(volume, sector, volume->sector);  // Part of one: through the volume's buffer
+            for (uint32_t i = 0; i < part; i++) {
+                buffer[done + i] = volume->sector[offset + i];
+            }
+        }
+        if (result < 0) {
+            return result;
+        }
+        done += part;
+        fat_file->file.position += part;
+    }
+    return (int)done;
+}
+
+/*
+ * Read the next directory entry that is in use into entry, skipping
+ * deleted ones, long name parts and the volume label. Returns 1, 0 at
+ * the end of the directory, or a negative error code. Lock held.
+ */
+static int next_entry(Fat16File *directory, uint8_t *entry) {
+    while (true) {
+        int result = read_data(directory, entry, DIRECTORY_ENTRY_SIZE);
+        if (result < DIRECTORY_ENTRY_SIZE) {
+            return (result < 0) ? result : 0;
+        }
+        if (entry[0] == ENTRY_END) {
+            directory->file.position -= DIRECTORY_ENTRY_SIZE;   // Stay on it: the next call ends too
+            return 0;
+        }
+        if ((entry[0] != ENTRY_DELETED) && ((entry[ENTRY_ATTRIBUTES] & ATTRIBUTE_VOLUME_LABEL) == 0)) {
+            return 1;
+        }
+    }
+}
+
+/* Turn the name of entry, "FILE    TXT", into "FILE.TXT" */
+static void get_entry_name(const uint8_t *entry, char *name) {
+    int length = 0;
+    for (int i = 0; (i < ENTRY_NAME_LENGTH) && (entry[i] != ' '); i++) {
+        name[length++] = entry[i];
+    }
+    if ((length > 0) && (name[0] == ENTRY_STORED_E5)) {
+        name[0] = (char)ENTRY_DELETED;
+    }
+    if (entry[ENTRY_NAME_LENGTH] != ' ') {
+        name[length++] = '.';
+        for (int i = ENTRY_NAME_LENGTH; (i < ENTRY_FULL_NAME_LENGTH) && (entry[i] != ' '); i++) {
+            name[length++] = entry[i];
+        }
+    }
+    name[length] = '\0';
+}
+
+static bool is_directory_entry(const uint8_t *entry) {
+    return ((entry[ENTRY_ATTRIBUTES] & ATTRIBUTE_DIRECTORY) != 0);
+}
+
+/* A new open file at position 0, or NULL if there is no memory */
+static Fat16File *new_file(Fat16Volume *volume, uint16_t start_cluster, uint32_t size, bool is_directory) {
+    Fat16File *fat_file = allocate_kernel(sizeof(Fat16File));
+    if (fat_file == NULL) {
+        return NULL;
+    }
+    fat_file->file.ops = &fat16_file_ops;
+    fat_file->file.position = 0;
+    fat_file->file.size = size;
+    fat_file->file.is_directory = is_directory;
+    fat_file->volume = volume;
+    fat_file->start_cluster = start_cluster;
+    fat_file->current_cluster = start_cluster;
+    fat_file->current_index = 0;
+    return fat_file;
+}
+
+static int fat16_read(File *file, void *buffer, uint32_t length) {
+    Fat16File *fat_file = (Fat16File *)file;
+    if (file->is_directory) {
+        return -EISDIR;
+    }
+    if (file->position >= file->size) {
+        return 0;
+    }
+    if (length > (file->size - file->position)) {
+        length = file->size - file->position;   // Not past the end: the last cluster is only partly used
+    }
+    mutex_lock(&fat_file->volume->lock);
+    int result = read_data(fat_file, buffer, length);
+    mutex_unlock(&fat_file->volume->lock);
+    return result;
+}
+
+static int fat16_read_directory(File *file, DirectoryEntry *entry) {
+    Fat16File *fat_file = (Fat16File *)file;
+    if (!file->is_directory) {
+        return -ENOTDIR;
+    }
+    uint8_t raw[DIRECTORY_ENTRY_SIZE];
+    int result;
+    mutex_lock(&fat_file->volume->lock);
+    do {
+        result = next_entry(fat_file, raw);
+    } while ((result == 1) && (raw[0] == '.'));     // Skip "." and "..": the path layer handles them
+    mutex_unlock(&fat_file->volume->lock);
+    if (result == 1) {
+        get_entry_name(raw, entry->name);
+        entry->is_directory = is_directory_entry(raw);
+        entry->size = entry->is_directory ? 0 : get_little_endian32(&raw[ENTRY_SIZE]);
+    }
+    return result;
+}
+
+static int fat16_lookup(File *directory, const char *name, File **result) {
+    Fat16File *fat_directory = (Fat16File *)directory;
+    Fat16Volume *volume = fat_directory->volume;
+    uint8_t raw[DIRECTORY_ENTRY_SIZE];
+    char entry_name[FILE_NAME_SIZE];
+    int found;
+
+    // Search from the start, and leave the position as it was
+    mutex_lock(&volume->lock);
+    uint32_t position = directory->position;
+    directory->position = 0;
+    while ((found = next_entry(fat_directory, raw)) == 1) {
+        get_entry_name(raw, entry_name);
+        if (names_equal(entry_name, name)) {
+            break;
+        }
+    }
+    directory->position = position;
+    mutex_unlock(&volume->lock);
+    if (found <= 0) {
+        return (found < 0) ? found : -ENOENT;
+    }
+
+    // ".." of a directory in the root has cluster 0, so it opens the root area
+    bool is_directory = is_directory_entry(raw);
+    uint32_t size = is_directory ? 0 : get_little_endian32(&raw[ENTRY_SIZE]);
+    Fat16File *fat_file = new_file(volume, get_little_endian16(&raw[ENTRY_CLUSTER]), size, is_directory);
+    if (fat_file == NULL) {
+        return -ENOMEM;
+    }
+    *result = &fat_file->file;
+    return 0;
+}
+
+static void fat16_close(File *file) {
+    free_kernel(file);
+}
+
+static const FileOps fat16_file_ops = {
+    .read = fat16_read,
+    .read_directory = fat16_read_directory,
+    .lookup = fat16_lookup,
+    .close = fat16_close
+};
+
+static int fat16_root(FileSystem *file_system, File **directory) {
+    Fat16File *root = new_file((Fat16Volume *)file_system, 0, 0, true);
+    if (root == NULL) {
+        return -ENOMEM;
+    }
+    *directory = &root->file;
+    return 0;
+}
+
+static const FileSystemOps fat16_file_system_ops = {
+    .root = fat16_root
+};
+
+static bool is_valid_fat16(uint8_t *boot_sector) {
+    // Check for magic number and 512 bytes per sector
+    if ((boot_sector[0x1fe] != 0x55) || (boot_sector[0x1ff] != 0xaa) || (boot_sector[0x0b] != 0x00) ||
+        (boot_sector[0x0c] != 0x02)) {
+        return false;
+    }
+    // Sectors per cluster must be a nonzero power of two
+    uint8_t sectors_per_cluster = boot_sector[BOOT_SECTORS_PER_CLUSTER];
+    if ((sectors_per_cluster == 0) || ((sectors_per_cluster & (sectors_per_cluster - 1)) != 0)) {
+        return false;
+    }
+    // Reserved sectors and FAT count must be nonzero, and FAT16 must have
+    // a root entry count (FAT32 has 0) and sectors per FAT in the 16-bit field
+    if ((get_little_endian16(&boot_sector[BOOT_RESERVED_SECTORS]) == 0) || (boot_sector[BOOT_FAT_COUNT] == 0) ||
+        (get_little_endian16(&boot_sector[BOOT_ROOT_ENTRIES]) == 0) ||
+        (get_little_endian16(&boot_sector[BOOT_SECTORS_PER_FAT]) == 0)) {
+        return false;
+    }
+    return true;
+}
+
+/*
+ * Work out where the FAT, the root directory area and the data area are,
+ * from the boot sector in volume->sector, already checked by
+ * is_valid_fat16. Returns 0, or -EINVAL if it does not add up to FAT16.
+ */
+static int read_layout(Fat16Volume *volume) {
+    const uint8_t *boot = volume->sector;
+    uint16_t reserved_sectors = get_little_endian16(&boot[BOOT_RESERVED_SECTORS]);
+    uint16_t sectors_per_fat = get_little_endian16(&boot[BOOT_SECTORS_PER_FAT]);
+    uint32_t total_sectors = get_little_endian16(&boot[BOOT_TOTAL_SECTORS_16]);
+    if (total_sectors == 0) {
+        total_sectors = get_little_endian32(&boot[BOOT_TOTAL_SECTORS_32]);
+    }
+
+    volume->fat_start = reserved_sectors;
+    volume->root_start = reserved_sectors + ((uint32_t)boot[BOOT_FAT_COUNT] * sectors_per_fat);
+    volume->root_size = (uint32_t)get_little_endian16(&boot[BOOT_ROOT_ENTRIES]) * DIRECTORY_ENTRY_SIZE;
+    volume->data_start = volume->root_start + ((volume->root_size + SECTOR_SIZE - 1) >> SECTOR_SHIFT);
+    if ((total_sectors <= volume->data_start) || (total_sectors > volume->file_system.device->sector_count)) {
+        return -EINVAL;
+    }
+
+    volume->sectors_per_cluster = boot[BOOT_SECTORS_PER_CLUSTER];
+    volume->cluster_shift = SECTOR_SHIFT;
+    for (uint8_t count = volume->sectors_per_cluster; count > 1; count >>= 1) {
+        volume->cluster_shift++;
+    }
+    volume->cluster_count = (total_sectors - volume->data_start) >> (volume->cluster_shift - SECTOR_SHIFT);
+
+    // The cluster count alone decides FAT12, FAT16 or FAT32 (the "FAT16   " text
+    // in the boot sector is only a label). The FAT must have room for all of them
+    if ((volume->cluster_count < MIN_CLUSTERS) || (volume->cluster_count > MAX_CLUSTERS) ||
+        (((uint32_t)sectors_per_fat * FAT_ENTRIES_PER_SECTOR) < (volume->cluster_count + FIRST_CLUSTER))) {
+        return -EINVAL;
+    }
+    return 0;
+}
+
+int fat16_mount(BlockDevice *device, FileSystem **file_system) {
+    static const Mutex unlocked_mutex;      // All zero
+    Fat16Volume *volume = allocate_kernel(sizeof(Fat16Volume));
+    if (volume == NULL) {
+        return -ENOMEM;
+    }
+    volume->file_system.ops = &fat16_file_system_ops;
+    volume->file_system.device = device;
+    volume->lock = unlocked_mutex;
+    volume->fat_sector_number = 0;
+
+    int result = read_sector(volume, 0, volume->sector);
+    if ((result == 0) && !is_valid_fat16(volume->sector)) {
+        result = -EINVAL;
+    }
+    if (result == 0) {
+        result = read_layout(volume);
+    }
+    if (result < 0) {
+        free_kernel(volume);
+        return result;
+    }
+    *file_system = &volume->file_system;
+    return 0;
+}
