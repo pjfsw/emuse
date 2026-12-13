@@ -21,6 +21,8 @@
 #define SYS_CLOSE   11
 #define SYS_READ_DIRECTORY 12
 #define SYS_SEEK    13
+#define SYS_CHANGE_DIRECTORY 14
+#define SYS_GET_CURRENT_DIRECTORY 15
 
 // File descriptors every task starts with, all on its console
 #define STDIN   0
@@ -81,7 +83,9 @@ INLINE_ASM("\ttrap\t#0");
 // when programs can read files instead.
 #define sysreadsector(device, sector, buffer) syscall3(SYS_READ_SECTOR,(device),(void *)(buffer),(sector))
 
-// Open path, "VOLUME:DIRECTORY/FILE" (names ignore case), for reading.
+// Open path for reading: "VOLUME:DIRECTORY/FILE", "/DIRECTORY/FILE" on
+// the current volume, or relative to the current directory (path.h).
+// Names ignore case.
 // Returns the fd, or a negative error code: -ENOENT, -ENOTDIR, -EMFILE...
 #define sysopen(path) syscall1(SYS_OPEN,(int)(path))
 
@@ -96,5 +100,14 @@ INLINE_ASM("\ttrap\t#0");
 // Set the position of fd, in bytes from the start (a directory: only 0,
 // to read it again). Returns the position, or a negative error code.
 #define sysseek(fd, position) syscall3(SYS_SEEK,(fd),(void *)0,(position))
+
+// Make path the current directory. Tasks started afterwards begin
+// there too. Returns 0, or a negative error code: -ENOENT, -ENOTDIR...
+#define syschangedirectory(path) syscall1(SYS_CHANGE_DIRECTORY,(int)(path))
+
+// Copy the current directory, "VOLUME:DIRECTORY", into buffer (size
+// bytes, PATH_SIZE from path.h is enough). Returns its length, or
+// -ERANGE if buffer is too small.
+#define sysgetcurrentdirectory(buffer, size) syscall3(SYS_GET_CURRENT_DIRECTORY,(int)(buffer),(void *)0,(size))
 
 #endif

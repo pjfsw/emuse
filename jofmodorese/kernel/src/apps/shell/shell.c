@@ -6,6 +6,7 @@
 #include "syscall.h"
 #include "string.h"
 #include "stdio.h"
+#include "path.h"
 
 #define LINE_LENGTH 64          /* Including terminator */
 
@@ -24,6 +25,8 @@ static const Command commands[] = {
     { "read",    command_read },
     { "ls",      command_ls },
     { "cat",     command_cat },
+    { "cd",      command_cd },
+    { "pwd",     command_pwd },
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
@@ -93,12 +96,21 @@ static bool run_command(char *line) {
     return false;
 }
 
+/* The prompt: the current directory, Amiga style, "SD0:text> " */
+static void print_prompt(void) {
+    char path[PATH_SIZE];
+    if (sysgetcurrentdirectory(path, PATH_SIZE) > 0) {
+        print(path);
+    }
+    print("> ");
+}
+
 int shell_main(void) {
     char line[LINE_LENGTH];
     puts("Jofmodore SE Shell 0.01");
 
     while (true) {
-        print("$ ");            /* Prompt */
+        print_prompt();
         read_line(line);
         if (line[0] == '\0') {
             continue;           /* Empty line: just a new prompt */

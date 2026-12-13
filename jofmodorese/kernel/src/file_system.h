@@ -4,6 +4,7 @@
 #include "types.h"
 #include "file.h"
 #include "block_device.h"
+#include "arch.h"
 
 /*
  * A mounted file system on a block device. A file system puts a
@@ -30,10 +31,34 @@ typedef struct FileSystem {
 int file_system_mount_all(void);
 
 /*
- * Open path, "VOLUME:DIRECTORY/FILE" (volume names ignore case), as
- * *file. Close it with file->ops->close. Returns 0 or a negative error
- * code: -ENOENT, -ENOTDIR, -ENAMETOOLONG, -EINVAL, -ENOMEM, -EIO.
+ * Turn path into an absolute one, "VOLUME:DIRECTORY/FILE", with no
+ * ".", "..", doubled or trailing slashes, into result (PATH_SIZE
+ * bytes). A path without a volume is taken from the current
+ * directory of the current task (see path.h). Does not check that the
+ * names exist. Returns 0, -ENOENT for an unknown volume, or
+ * -ENAMETOOLONG.
+ */
+int file_path_normalize(const char *path, char *result);
+
+/*
+ * Open path (see path.h; volume and file names ignore case) as *file.
+ * Close it with file->ops->close. Returns 0 or a negative error code:
+ * -ENOENT, -ENOTDIR, -ENAMETOOLONG, -ENOMEM, -EIO.
  */
 int file_open(const char *path, File **file);
+
+/*
+ * The SYS_CHANGE_DIRECTORY system call: make path the current
+ * directory of the task. Tasks it starts begin there too. Returns 0,
+ * -ENOTDIR, or an error from file_open.
+ */
+int k_change_directory(REG("d1") const char *path);
+
+/*
+ * The SYS_GET_CURRENT_DIRECTORY system call: copy the current
+ * directory into buffer (size bytes, PATH_SIZE is always enough).
+ * Returns its length, or -ERANGE if it did not fit.
+ */
+int k_get_current_directory(REG("d1") char *buffer, REG("d2") int size);
 
 #endif

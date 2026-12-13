@@ -12,6 +12,7 @@
 int init_main(void) {
     bios_partition_init();      // Block devices before anything that uses files
     file_system_mount_all();    // Then the volumes on them: SD0:, SD1:, ...
+    k_change_directory("SD0:"); // Tasks started from here on begin there. Fails if there is no card
 
     Task *shell = schedule_utask("console", shell_main);
     task_set_priority(shell, PRIORITY_HIGH);    // Waits for keys most of the time, answers at once

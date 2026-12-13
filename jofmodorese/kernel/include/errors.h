@@ -17,6 +17,7 @@
 #define EINVAL  22      // Invalid argument
 #define EMFILE  24      // Too many open files in the task
 #define ESPIPE  29      // Cannot seek: the console
+#define ERANGE  34      // Result does not fit in the buffer
 #define ENAMETOOLONG 36 // A name in the path is too long
 #define ENOSYS  38      // No such system call
 

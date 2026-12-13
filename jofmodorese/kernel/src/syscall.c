@@ -5,6 +5,7 @@
 #include "allocator.h"
 #include "block_device.h"
 #include "file_descriptor.h"
+#include "file_system.h"
 
 typedef void (*Syscall)(void);       /* Each function takes its own registers */
 
@@ -27,6 +28,8 @@ const Syscall syscall_table[] = {
     [SYS_OPEN] = (Syscall)k_open,
     [SYS_CLOSE] = (Syscall)k_close,
     [SYS_READ_DIRECTORY] = (Syscall)k_read_directory,
-    [SYS_SEEK] = (Syscall)k_seek
+    [SYS_SEEK] = (Syscall)k_seek,
+    [SYS_CHANGE_DIRECTORY] = (Syscall)k_change_directory,
+    [SYS_GET_CURRENT_DIRECTORY] = (Syscall)k_get_current_directory
 };
 const uint32_t syscall_count = sizeof(syscall_table) / sizeof(syscall_table[0]);

@@ -1,6 +1,9 @@
 #include "file_system.h"
 #include "errors.h"
 #include "fs/fat16.h"
+#include "scheduler.h"
+#include "kstring.h"
+#include "path.h"
 
 #define MAX_VOLUMES         MAX_BLOCK_DEVICES
 #define VOLUME_NAME_SIZE    8
@@ -72,28 +75,72 @@ int file_system_mount_all(void) {
     return volume_count;
 }
 
-int file_open(const char *path, File **file) {
+/*
+ * Append name (length characters) to path, which is length_so_far long,
+ * with a '/' between them unless path ends with the volume's ':'.
+ * Returns the new length, or -ENAMETOOLONG if it does not fit.
+ */
+static int append_name(char *path, int length_so_far, const char *name, size_t length) {
+    if (length >= FILE_NAME_SIZE) {
+        return -ENAMETOOLONG;
+    }
+    if (path[length_so_far - 1] != ':') {
+        path[length_so_far++] = '/';
+    }
+    if ((length_so_far + length) >= PATH_SIZE) {
+        return -ENAMETOOLONG;
+    }
+    for (size_t i = 0; i < length; i++) {
+        path[length_so_far++] = name[i];
+    }
+    return length_so_far;
+}
+
+int file_path_normalize(const char *path, char *result) {
+    // Where to start: the volume named in path, or the current directory
     const char *colon = path;
     while ((*colon != '\0') && (*colon != ':')) {
         colon++;
     }
-    if (*colon == '\0') {
-        return -EINVAL;         // TODO: relative paths, once tasks have a current directory
+    const char *start;          // The volume name to start from
+    size_t start_length;
+    const char *rest;           // Path names after that
+    if (*colon == ':') {
+        start = path;
+        start_length = colon - path;
+        rest = colon + 1;       // "SD0:x" and "SD0:/x" are the same
+    } else {
+        start = current->current_directory;
+        start_length = 0;
+        while ((start[start_length] != '\0') && (start[start_length] != ':')) {
+            start_length++;
+        }
+        if (start[start_length] != ':') {
+            return -ENOENT;     // No current directory: no volume was mounted
+        }
+        rest = path;
     }
-    Volume *volume = find_volume(path, colon - path);
+    Volume *volume = find_volume(start, start_length);
     if (volume == NULL) {
         return -ENOENT;
     }
 
-    File *current;
-    int result = volume->file_system->ops->root(volume->file_system, &current);
-    if (result < 0) {
-        return result;
+    // The volume as it is called in the table, so the case is always the same
+    int length = 0;
+    for (const char *name = volume->name; *name != '\0'; name++) {
+        result[length++] = *name;
+    }
+    result[length++] = ':';
+    int root_length = length;
+    if ((*colon != ':') && (*path != '/')) {
+        // Relative: the names of the current directory first. It is
+        // normalized already, so they are copied as they are
+        for (const char *name = start + start_length + 1; *name != '\0'; name++) {
+            result[length++] = *name;
+        }
     }
 
-    // Walk the rest one name at a time, each looked up in the directory before it
-    // TODO: "." and "..", by normalising the path first
-    const char *rest = colon + 1;
+    // Then the names in path, one at a time
     while (true) {
         while (*rest == '/') {
             rest++;             // Also skips doubled and trailing slashes
@@ -101,13 +148,55 @@ int file_open(const char *path, File **file) {
         if (*rest == '\0') {
             break;
         }
+        size_t name_length = 0;
+        while ((rest[name_length] != '\0') && (rest[name_length] != '/')) {
+            name_length++;
+        }
+        if ((name_length == 2) && (rest[0] == '.') && (rest[1] == '.')) {
+            // Up one: back to the last '/', or to the root. ".." of the root is the root
+            while ((length > root_length) && (result[length - 1] != '/')) {
+                length--;
+            }
+            if (length > root_length) {
+                length--;       // The '/' itself
+            }
+        } else if (!((name_length == 1) && (rest[0] == '.'))) {
+            length = append_name(result, length, rest, name_length);
+            if (length < 0) {
+                return length;
+            }
+        }
+        rest += name_length;
+    }
+    result[length] = '\0';
+    return 0;
+}
+
+int file_open(const char *path, File **file) {
+    char normalized[PATH_SIZE];
+    int result = file_path_normalize(path, normalized);
+    if (result < 0) {
+        return result;
+    }
+    const char *colon = normalized;
+    while (*colon != ':') {
+        colon++;                // Always there after file_path_normalize
+    }
+    Volume *volume = find_volume(normalized, colon - normalized);
+
+    File *current_file;
+    result = volume->file_system->ops->root(volume->file_system, &current_file);
+    if (result < 0) {
+        return result;
+    }
+
+    // Walk the names one at a time, each looked up in the directory before
+    // it. There is no "." or ".." left, and no empty names
+    const char *rest = colon + 1;
+    while (*rest != '\0') {
         size_t length = 0;
         while ((rest[length] != '\0') && (rest[length] != '/')) {
             length++;
-        }
-        if (length >= FILE_NAME_SIZE) {
-            current->ops->close(current);
-            return -ENAMETOOLONG;
         }
         char name[FILE_NAME_SIZE];
         for (size_t i = 0; i < length; i++) {
@@ -115,19 +204,56 @@ int file_open(const char *path, File **file) {
         }
         name[length] = '\0';
         rest += length;
+        if (*rest == '/') {
+            rest++;
+        }
 
         File *next;
-        if (current->is_directory) {
-            result = current->ops->lookup(current, name, &next);
+        if (current_file->is_directory) {
+            result = current_file->ops->lookup(current_file, name, &next);
         } else {
             result = -ENOTDIR;  // "FILE.TXT/MORE"
         }
-        current->ops->close(current);   // Done with the parent either way
+        current_file->ops->close(current_file);    // Done with the parent either way
         if (result < 0) {
             return result;
         }
-        current = next;
+        current_file = next;
     }
-    *file = current;
+    *file = current_file;
     return 0;
+}
+
+int k_change_directory(REG("d1") const char *path) {
+    if (path == NULL) {
+        return -EINVAL;
+    }
+    char normalized[PATH_SIZE];
+    int result = file_path_normalize(path, normalized);
+    if (result < 0) {
+        return result;
+    }
+    File *directory;
+    result = file_open(normalized, &directory);
+    if (result < 0) {
+        return result;
+    }
+    bool is_directory = directory->is_directory;
+    directory->ops->close(directory);
+    if (!is_directory) {
+        return -ENOTDIR;
+    }
+    kstrlcpy(current->current_directory, normalized, PATH_SIZE);
+    return 0;
+}
+
+int k_get_current_directory(REG("d1") char *buffer, REG("d2") int size) {
+    if ((buffer == NULL) || (size <= 0)) {
+        return -EINVAL;
+    }
+    size_t length = kstrlcpy(buffer, current->current_directory, size);
+    if (length >= (size_t)size) {
+        return -ERANGE;         // Cut short: buffer too small
+    }
+    return (int)length;
 }

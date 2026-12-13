@@ -7,10 +7,10 @@
 #define SIZE_WIDTH  10
 
 void command_ls(const char *arguments) {
-    const char *path = (*arguments != '\0') ? arguments : "SD0:";  // No current directory yet
+    const char *path = arguments;   // "" is the current directory
     int fd = sysopen(path);
     if (fd < 0) {
-        print_error(path, fd);
+        print_error((*path != '\0') ? path : ".", fd);
         return;
     }
     DirectoryEntry entry;
@@ -27,7 +27,7 @@ void command_ls(const char *arguments) {
         print("\n");
     }
     if (result < 0) {
-        print_error(path, result);
+        print_error((*path != '\0') ? path : ".", result);
     }
     sysclose(fd);
 }

@@ -299,6 +299,7 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         t->stack_base = stack;
         t->user_stack_base = user_stack;
         kstrlcpy(t->name, name, TASK_NAME_LEN);
+        kstrlcpy(t->current_directory, (current != NULL) ? current->current_directory : "", PATH_SIZE);
         irq_restore(sr);
         return t;
     }

@@ -3,6 +3,7 @@
 
 #include "types.h"
 #include "taskinfo.h"
+#include "path.h"
 
 #define MAX_TASKS       16
 #define TASK_STACK_SIZE 2048    /* Bytes per task */
@@ -29,6 +30,7 @@ typedef struct Task {
     int32_t      exit_code;   /* Return value of the entry function, valid when TASK_ZOMBIE */
     struct Console *console;    // Passed on to tasks it starts
     struct File *files[MAX_OPEN_FILES];    // Open files by fd, NULL when free (file_descriptor.c)
+    char current_directory[PATH_SIZE];  // Normalized: "SD0:DIR/SUB", "" before a volume is mounted
 } Task;
 
 /* The return value becomes the exit code of the task */

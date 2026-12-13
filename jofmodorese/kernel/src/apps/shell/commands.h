@@ -18,10 +18,16 @@ void command_process(const char *arguments);
 /* read <sector>: show a sector of block device 0, for debugging */
 void command_read(const char *arguments);
 
-/* ls [directory]: list a directory, SD0: if none is given */
+/* ls [directory]: list a directory, the current one if none is given */
 void command_ls(const char *arguments);
 
 /* cat <file>: print a file */
 void command_cat(const char *arguments);
+
+/* cd [directory]: change the current directory, or show it if none is given */
+void command_cd(const char *arguments);
+
+/* pwd: show the current directory */
+void command_pwd(const char *arguments);
 
 #endif
