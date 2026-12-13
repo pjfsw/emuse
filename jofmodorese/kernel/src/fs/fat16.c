@@ -35,6 +35,21 @@
 #define ENTRY_STORED_E5         0x05        // First name byte: a name that really starts with 0xE5
 #define ATTRIBUTE_VOLUME_LABEL  0x08        // Also set in all long name parts
 #define ATTRIBUTE_DIRECTORY     0x10
+#define ATTRIBUTE_LONG_NAME     0x0F        // A long name part: read-only, hidden, system and volume label
+
+// Long names (VFAT): stored in parts of 13 UTF-16 characters, in entries just
+// before the 8.3 entry they belong to, last part first
+#define LONG_NAME_SEQUENCE      0x1F        // In the first byte: the number of the part, from 1
+#define LONG_NAME_LAST          0x40        // In the first byte: the last part, which comes first
+#define LONG_NAME_CHECKSUM      13          // Checksum of the 8.3 name the parts belong to
+#define LONG_NAME_PART_LENGTH   13          // Characters per part
+#define LONG_NAME_END           0x0000      // After the last character, if the part is not full
+#define LONG_NAME_PADDING       0xFFFF      // After the end
+
+// Where the 13 characters of a long name part are, 16 bits each
+static const uint8_t long_name_offsets[LONG_NAME_PART_LENGTH] = {
+    1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30
+};
 
 // A mounted FAT16 volume
 typedef struct {
@@ -75,7 +90,7 @@ static char to_upper(char c) {
     return ((c >= 'a') && (c <= 'z')) ? (c - 'a' + 'A') : c;
 }
 
-/* True if the two names are the same, ignoring case: FAT keeps names in upper case */
+/* True if the two names are the same, ignoring case: FAT keeps 8.3 names in upper case, and ignores case in long ones */
 static bool names_equal(const char *a, const char *b) {
     while ((*a != '\0') && (to_upper(*a) == to_upper(*b))) {
         a++;
@@ -192,12 +207,40 @@ static int read_data(Fat16File *fat_file, uint8_t *buffer, uint32_t length) {
     return (int)done;
 }
 
+/* The checksum of the 8.3 name of entry, as kept in its long name parts */
+static uint8_t short_name_checksum(const uint8_t *entry) {
+    uint8_t sum = 0;
+    for (int i = 0; i < ENTRY_FULL_NAME_LENGTH; i++) {
+        sum = (uint8_t)(((sum & 1) << 7) + (sum >> 1) + entry[i]);
+    }
+    return sum;
+}
+
+/* The number of characters in a long name part, up to the end or padding */
+static int long_name_part_length(const uint8_t *part) {
+    int length = 0;
+    while (length < LONG_NAME_PART_LENGTH) {
+        uint16_t character = get_little_endian16(&part[long_name_offsets[length]]);
+        if ((character == LONG_NAME_END) || (character == LONG_NAME_PADDING)) {
+            break;
+        }
+        length++;
+    }
+    return length;
+}
+
 /*
  * Read the next directory entry that is in use into entry, skipping
- * deleted ones, long name parts and the volume label. Returns 1, 0 at
- * the end of the directory, or a negative error code. Lock held.
+ * deleted ones, the volume label and long name parts. The long name
+ * that belongs to it goes into long_name, or "" if it has none that
+ * fits in FILE_NAME_SIZE, is all ASCII and matches its checksum.
+ * Returns 1, 0 at the end of the directory, or a negative error code.
+ * Lock held.
  */
-static int next_entry(Fat16File *directory, uint8_t *entry) {
+static int next_entry(Fat16File *directory, uint8_t *entry, char *long_name) {
+    int next_part = -1;         // The part expected next, counting down to 0 when all have come. -1: none
+    int length = 0;
+    uint8_t checksum = 0;
     while (true) {
         int result = read_data(directory, entry, DIRECTORY_ENTRY_SIZE);
         if (result < DIRECTORY_ENTRY_SIZE) {
@@ -207,9 +250,55 @@ static int next_entry(Fat16File *directory, uint8_t *entry) {
             directory->file.position -= DIRECTORY_ENTRY_SIZE;   // Stay on it: the next call ends too
             return 0;
         }
-        if ((entry[0] != ENTRY_DELETED) && ((entry[ENTRY_ATTRIBUTES] & ATTRIBUTE_VOLUME_LABEL) == 0)) {
-            return 1;
+        if (entry[0] == ENTRY_DELETED) {
+            next_part = -1;
+            continue;
         }
+
+        if (entry[ENTRY_ATTRIBUTES] == ATTRIBUTE_LONG_NAME) {
+            int sequence = entry[0] & LONG_NAME_SEQUENCE;
+            if ((entry[0] & LONG_NAME_LAST) != 0) {
+                // The last part comes first, and gives the length of the whole name
+                next_part = sequence;
+                checksum = entry[LONG_NAME_CHECKSUM];
+                length = ((sequence - 1) * LONG_NAME_PART_LENGTH) + long_name_part_length(entry);
+                if ((sequence == 0) || (length >= FILE_NAME_SIZE)) {
+                    next_part = -1;     // Too long: the 8.3 name is used
+                }
+            }
+            if ((next_part <= 0) || (sequence != next_part) || (entry[LONG_NAME_CHECKSUM] != checksum)) {
+                next_part = -1;         // A part missing or out of order
+                continue;
+            }
+            for (int i = 0; i < LONG_NAME_PART_LENGTH; i++) {
+                int index = ((sequence - 1) * LONG_NAME_PART_LENGTH) + i;
+                if (index >= length) {
+                    break;
+                }
+                uint16_t character = get_little_endian16(&entry[long_name_offsets[i]]);
+                if ((character < ' ') || (character > '~')) {
+                    next_part = -1;     // Not ASCII: the 8.3 name is used
+                    break;
+                }
+                long_name[index] = (char)character;
+            }
+            if (next_part != -1) {
+                next_part = sequence - 1;
+            }
+            continue;
+        }
+
+        if ((entry[ENTRY_ATTRIBUTES] & ATTRIBUTE_VOLUME_LABEL) != 0) {
+            next_part = -1;
+            continue;
+        }
+        // An 8.3 entry: the long name is its own if all parts came, for this name
+        if ((next_part == 0) && (checksum == short_name_checksum(entry))) {
+            long_name[length] = '\0';
+        } else {
+            long_name[0] = '\0';
+        }
+        return 1;
     }
 }
 
@@ -278,11 +367,13 @@ static int fat16_read_directory(File *file, DirectoryEntry *entry) {
     int result;
     mutex_lock(&fat_file->volume->lock);
     do {
-        result = next_entry(fat_file, raw);
+        result = next_entry(fat_file, raw, entry->name);
     } while ((result == 1) && (raw[0] == '.'));     // Skip "." and "..": the path layer handles them
     mutex_unlock(&fat_file->volume->lock);
     if (result == 1) {
-        get_entry_name(raw, entry->name);
+        if (entry->name[0] == '\0') {
+            get_entry_name(raw, entry->name);       // No long name: the 8.3 one
+        }
         entry->is_directory = is_directory_entry(raw);
         entry->size = entry->is_directory ? 0 : get_little_endian32(&raw[ENTRY_SIZE]);
     }
@@ -293,17 +384,18 @@ static int fat16_lookup(File *directory, const char *name, File **result) {
     Fat16File *fat_directory = (Fat16File *)directory;
     Fat16Volume *volume = fat_directory->volume;
     uint8_t raw[DIRECTORY_ENTRY_SIZE];
-    char entry_name[FILE_NAME_SIZE];
+    char long_name[FILE_NAME_SIZE];
+    char short_name[FILE_NAME_SIZE];
     int found;
 
     // Search from the start, and leave the position as it was
     mutex_lock(&volume->lock);
     uint32_t position = directory->position;
     directory->position = 0;
-    while ((found = next_entry(fat_directory, raw)) == 1) {
-        get_entry_name(raw, entry_name);
-        if (names_equal(entry_name, name)) {
-            break;
+    while ((found = next_entry(fat_directory, raw, long_name)) == 1) {
+        get_entry_name(raw, short_name);
+        if (names_equal(long_name, name) || names_equal(short_name, name)) {
+            break;              // Either name will do, as in Windows
         }
     }
     directory->position = position;

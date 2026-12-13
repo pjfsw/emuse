@@ -3,7 +3,7 @@
 
 #include "types.h"
 
-#define FILE_NAME_SIZE  32      // Longest name of one path component, with the terminator
+#define FILE_NAME_SIZE  64      // Longest name of one path component, with the terminator
 
 // One entry of a directory, as read_directory returns it
 typedef struct {

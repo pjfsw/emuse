@@ -91,12 +91,16 @@ static void test_file_system(int mounted) {
     test_open("SD0:hej.txt");       // 0, a file of 11 bytes
     test_open("SD0:USR/LOCAL/BIN"); // 0, a directory three levels down
     test_open("SD0:DIR2/..");       // 0, ".." of a directory in the root is the root
+    test_open("SD0:c64-manual.txt");    // 0, by its long name...
+    test_open("SD0:C64-MA~1.TXT");  // 0, ...and by its 8.3 name
+    test_open("SD0:big/MIME.TYPES");    // 0, long names ignore case too
     test_open("SD0:NOPE");          // -2 ENOENT
     test_open("SD0:HEJ.TXT/X");     // -20 ENOTDIR
     test_open("XX0:");              // -2 ENOENT, no such volume
     test_open("/");                 // -22 EINVAL, no volume and no current directory yet
     test_list("SD0:");
     test_list("SD0:TEXT");
+    test_list("SD0:System Volume Information");  // Spaces are fine in a long name
     test_print_file("SD0:HEJ.TXT");
 }
 
