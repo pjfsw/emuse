@@ -332,6 +332,15 @@ static void restoreCurrentLine(Data *data) {
 
 
 // Returns 1 if refresh is needed
+// After moving to another line: keep the column, but not past the end of a
+// shorter line. restoreCurrentLine has set left to 0, so the end is on screen
+static void keepCursorInLine(Data *data) {
+    int len = getCurrentLength(data);
+    if ((data->left + data->col) > len) {
+        data->col = len - data->left;
+    }
+}
+
 static int moveUp(Data *data) {
     if ((data->row == 0) && (data->top == 0)) {
         return 0;
@@ -342,10 +351,12 @@ static int moveUp(Data *data) {
     if (data->row == 0) {
         data->top--;
         conscrolldown();
+        keepCursorInLine(data);
         return 1;
     } else {
         data->row--;
         //concrsup(1);
+        keepCursorInLine(data);
         return 0;
     }
 }
@@ -375,10 +386,12 @@ static int moveDown(Data *data) {
     if (data->row == data->linesHeight-1) {
         data->top++;
         conscrollup();
+        keepCursorInLine(data);
         return 1;
     } else {
         data->row++;
         //concrsdown(1);
+        keepCursorInLine(data);
         return 0;
     }
 }
