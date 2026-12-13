@@ -375,7 +375,7 @@ static void renderEmulatorOutput(Application *app) {
 
     if (app->showTerminal) {
         // Show the built-in terminal instead of the VGA output
-        bool cursorOn = (SDL_GetTicks() / 500) & 1;
+        bool cursorOn = terminalCursorBlinkOn(&app->terminal);
         SDL_UpdateTexture(app->emuTexture, NULL, terminalRender(&app->terminal, cursorOn), TERMINAL_WIDTH * sizeof(uint32_t));
     } else if (readyFrame != NULL) {
         // 2. Upload the pixels to our emulator texture

@@ -62,6 +62,7 @@ typedef struct {
     uint8_t *uploadData;        // File being sent, NULL if no upload in progress
     size_t uploadSize;
     size_t uploadPos;
+    uint64_t lastActivity;      // SDL_GetTicks() of the last key sent or output received
 } Terminal;
 
 bool terminalInit(Terminal *term, const char *devicePath, const uint8_t *glyphs);
@@ -101,3 +102,7 @@ int terminalUploadProgress(Terminal *term);
 
 // Render the screen into the pixel buffer and return it
 const uint32_t *terminalRender(Terminal *term, bool showCursor);
+
+// Whether the blinking cursor is shown now. Like other terminals, it stays
+// on while keys are pressed or output arrives, and blinks when idle
+bool terminalCursorBlinkOn(Terminal *term);

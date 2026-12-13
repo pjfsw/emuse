@@ -620,6 +620,7 @@ void terminalUpdate(Terminal *term) {
     uint8_t buffer[256];
     int n;
     while ((n = read(term->fd, buffer, sizeof(buffer))) > 0) {
+        term->lastActivity = SDL_GetTicks();
         for (int i = 0; i < n; i++) {
             processByte(term, buffer[i]);
         }
@@ -682,6 +683,7 @@ void terminalSend(Terminal *term, const uint8_t *data, int length) {
     if (term->fd < 0) {
         return;
     }
+    term->lastActivity = SDL_GetTicks();
     while (length > 0) {
         int n = write(term->fd, data, length);
         if (n <= 0) {
@@ -783,4 +785,9 @@ const uint32_t *terminalRender(Terminal *term, bool showCursor) {
         }
     }
     return term->pixels;
+}
+
+bool terminalCursorBlinkOn(Terminal *term) {
+    // On for the first 500 ms after the last activity, then off and on every 500 ms
+    return (((SDL_GetTicks() - term->lastActivity) / 500) & 1) == 0;
 }
