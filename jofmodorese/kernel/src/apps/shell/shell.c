@@ -1,6 +1,7 @@
 #include "shell.h"
 #include "commands.h"
 #include "output.h"
+#include "line_editor.h"
 
 #include "types.h"
 #include "syscall.h"
@@ -33,31 +34,6 @@ static const Command commands[] = {
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
-
-/*
- * Read a line into line, echoing as it is typed. Backspace (8 or 127)
- * erases the last character, Enter ends the line. Other control
- * characters are ignored, as are characters beyond the buffer.
- */
-static void read_line(char *line) {
-    int len = 0;
-    while (true) {
-        int c = getchar();
-        if (c == 8 || c == 127) {
-            if (len > 0) {
-                len--;
-                syswrite(STDOUT, "\b \b", 3);    /* Back, overwrite with a space, back again */
-            }
-        } else if (c == '\n') {
-            putchar('\n');
-            line[len] = '\0';
-            return;
-        } else if (c >= ' ' && c < 127 && len < LINE_LENGTH - 1) {
-            line[len++] = c;
-            putchar(c);
-        }
-    }
-}
 
 /*
  * A badly behaved background task: lists the root directory over and
@@ -213,7 +189,7 @@ int shell_main(void) {
 
     while (true) {
         print_prompt();
-        read_line(line);
+        read_line(line, LINE_LENGTH);
         if (line[0] == '\0') {
             continue;           /* Empty line: just a new prompt */
         }
