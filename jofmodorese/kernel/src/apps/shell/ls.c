@@ -1,10 +1,60 @@
 #include "commands.h"
 #include "output.h"
 
+#include "types.h"
 #include "syscall.h"
+#include "string.h"
+#include "time.h"
 #include "directory_entry.h"
 
-#define SIZE_WIDTH  10
+#define SIZE_WIDTH      9
+#define DATE_WIDTH      16          // "2026-12-13 21:00"
+
+/* Write n right aligned in width characters at text, returns the position after it */
+static char *put_number(char *text, unsigned int n, int width, char padding) {
+    char digits[11];
+    int count = 0;
+    do {
+        digits[count++] = '0' + (n % 10);
+        n /= 10;
+    } while (n != 0);
+    for (int i = count; i < width; i++) {
+        *text++ = padding;
+    }
+    while (count > 0) {
+        *text++ = digits[--count];
+    }
+    return text;
+}
+
+static char *put_text(char *text, const char *s) {
+    while (*s != '\0') {
+        *text++ = *s++;
+    }
+    return text;
+}
+
+/* The date column: "2026-12-13 21:00", or spaces if the date is unknown */
+static char *put_date(char *text, time_t modified) {
+    if (modified == 0) {
+        for (int i = 0; i < DATE_WIDTH; i++) {
+            *text++ = ' ';
+        }
+        return text;
+    }
+    struct tm date;
+    gmtime_r(&modified, &date);
+    text = put_number(text, date.tm_year + 1900, 4, '0');
+    *text++ = '-';
+    text = put_number(text, date.tm_mon + 1, 2, '0');
+    *text++ = '-';
+    text = put_number(text, date.tm_mday, 2, '0');
+    *text++ = ' ';
+    text = put_number(text, date.tm_hour, 2, '0');
+    *text++ = ':';
+    text = put_number(text, date.tm_min, 2, '0');
+    return text;
+}
 
 void command_ls(const char *arguments) {
     const char *path = arguments;   // "" is the current directory
@@ -19,15 +69,25 @@ void command_ls(const char *arguments) {
         if (entry.is_hidden) {
             continue;           // Later: shown with -a, once the shell splits arguments
         }
+        // One line, written at once: size (or Dir), date, name
+        char line[SIZE_WIDTH + DATE_WIDTH + FILE_NAME_SIZE + 4];
+        char *text = line;
         if (entry.is_directory) {
-            put_padded("", SIZE_WIDTH - 3);
-            print("Dir");
+            for (int i = 3; i < SIZE_WIDTH; i++) {
+                *text++ = ' ';
+            }
+            text = put_text(text, "Dir");
         } else {
-            put_uint(entry.size, SIZE_WIDTH);
+            text = put_number(text, entry.size, SIZE_WIDTH, ' ');
         }
-        print("  ");
-        print(entry.name);
-        print("\n");
+        *text++ = ' ';
+        *text++ = ' ';
+        text = put_date(text, entry.modified);
+        *text++ = ' ';
+        *text++ = ' ';
+        text = put_text(text, entry.name);
+        *text++ = '\n';
+        syswrite(STDOUT, line, text - line);
     }
     if (result < 0) {
         print_error((*path != '\0') ? path : ".", result);

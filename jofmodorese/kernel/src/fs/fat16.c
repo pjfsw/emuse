@@ -2,6 +2,7 @@
 #include "errors.h"
 #include "../allocator.h"
 #include "../mutex.h"
+#include <time.h>               // timegm, from the libc
 
 // Read-only FAT16. Everything on disk is little endian, and 16- and 32-bit
 // fields may be at odd addresses, which the 68000 cannot read in one go:
@@ -29,6 +30,8 @@
 #define ENTRY_NAME_LENGTH       8           // "FILE    TXT": 8 name characters, then 3 for the extension
 #define ENTRY_FULL_NAME_LENGTH  11
 #define ENTRY_ATTRIBUTES        11
+#define ENTRY_TIME              22          // 16 bits: last change, hour << 11 | minute << 5 | second / 2
+#define ENTRY_DATE              24          // 16 bits: last change, (year - 1980) << 9 | month << 5 | day
 #define ENTRY_CLUSTER           26          // 16 bits: first cluster
 #define ENTRY_SIZE              28          // 32 bits: size in bytes
 #define ENTRY_END               0x00        // First name byte: no more entries after this one
@@ -333,6 +336,24 @@ static void get_entry_name(const uint8_t *entry, char *name) {
     name[length] = '\0';
 }
 
+/* The last change of entry as seconds since 1970, or 0 if it has none or it is out of range */
+static uint32_t get_entry_modified(const uint8_t *entry) {
+    uint16_t date = get_little_endian16(&entry[ENTRY_DATE]);
+    uint16_t time = get_little_endian16(&entry[ENTRY_TIME]);
+    struct tm modified;
+    modified.tm_year = (date >> 9) + 80;        // Years since 1900, FAT counts from 1980
+    modified.tm_mon = ((date >> 5) & 0x0F) - 1;
+    modified.tm_mday = date & 0x1F;
+    modified.tm_hour = time >> 11;
+    modified.tm_min = (time >> 5) & 0x3F;
+    modified.tm_sec = (time & 0x1F) * 2;
+    if ((date == 0) || (modified.tm_mon < 0) || (modified.tm_mon > 11) || (modified.tm_mday == 0) ||
+        (modified.tm_year > 205) || (modified.tm_hour > 23) || (modified.tm_min > 59)) {
+        return 0;               // No date, or not one time_t can hold (after 2105)
+    }
+    return timegm(&modified);
+}
+
 static bool is_directory_entry(const uint8_t *entry) {
     return ((entry[ENTRY_ATTRIBUTES] & ATTRIBUTE_DIRECTORY) != 0);
 }
@@ -389,6 +410,7 @@ static int fat16_read_directory(File *file, DirectoryEntry *entry) {
         }
         entry->is_directory = is_directory_entry(raw);
         entry->is_hidden = ((raw[ENTRY_ATTRIBUTES] & ATTRIBUTE_HIDDEN) != 0);
+        entry->modified = get_entry_modified(raw);
         entry->size = entry->is_directory ? 0 : get_little_endian32(&raw[ENTRY_SIZE]);
     }
     return result;

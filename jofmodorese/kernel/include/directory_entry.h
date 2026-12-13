@@ -12,6 +12,7 @@ typedef struct {
     uint32_t size;              // In bytes, 0 for directories
     bool     is_directory;
     bool     is_hidden;         // Not listed by ls (FAT: the hidden attribute)
+    uint32_t modified;          // Last change: seconds since 1970 as time.h's time_t, 0 if unknown
 } DirectoryEntry;
 
 #endif

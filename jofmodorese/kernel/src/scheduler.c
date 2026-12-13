@@ -8,9 +8,9 @@
 #include "console.h"
 #include "allocator.h"
 #include "file_descriptor.h"
+#include "clock.h"
 #include "errors.h"
 
-#define TICK_HZ         150     /* Timer frequency, see vectors_configure */
 #define SLICE_TICKS     3       /* Time slice, 20 ms at 150 Hz */
 
 /* ms to ticks as a multiplication: TICK_HZ / 1000 scaled by 65536 */
@@ -88,6 +88,7 @@ static void wake_sleepers(void) {
 
 int scheduler_tick(void) {
     jiffies++;
+    clock_tick();
     if (current == NULL) {
         return 0;               /* Scheduler not started yet */
     }

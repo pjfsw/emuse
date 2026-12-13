@@ -49,10 +49,10 @@ while read -r source target comment; do    # comment: anything after the target,
     esac
     if [ -d "$source" ]; then
         mkdir -p "$folder/$path"
-        cp -r "$source/." "$folder/$path/"
+        cp -a "$source/." "$folder/$path/"     # -a: keep the dates, mcopy -m puts them on the card
     elif [ -f "$source" ]; then
         mkdir -p "$(dirname "$folder/$path")"
-        cp "$source" "$folder/$path"
+        cp -a "$source" "$folder/$path"
     else
         echo "Skipped $source: not there"
     fi

@@ -26,6 +26,9 @@
 #define SYS_WAIT    16
 #define SYS_KILL    17
 #define SYS_RUN     18
+#define SYS_UPTIME  19
+#define SYS_TIME    20
+#define SYS_SET_TIME 21
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -104,6 +107,16 @@ INLINE_ASM("\ttrap\t#0");
 // Returns its pid, to syswait for, or a negative error code: -ENOENT,
 // -ENOEXEC if the file is not a program, -ENOMEM...
 #define sysrun(path, arguments) syscall2(SYS_RUN,(int)(path),(void *)(arguments))
+
+// Seconds since boot
+#define sysuptime() ((unsigned int)syscall0(SYS_UPTIME))
+
+// The time of day: seconds since 1970-01-01 00:00:00, local time, or 0 if
+// it has not been set yet. time.h turns it into a date
+#define systime() ((unsigned int)syscall0(SYS_TIME))
+
+// Set the time of day to seconds since 1970. Returns 0, or -EINVAL for 0
+#define syssettime(seconds) syscall1(SYS_SET_TIME,(int)(seconds))
 
 // Debugging only: read one 512-byte sector of block device number
 // device into buffer. Returns 0, or a negative error code. Goes away

@@ -34,6 +34,7 @@ set(C_SOURCES
     src/file_system.c
     src/file_descriptor.c
     src/loader.c
+    src/clock.c
     src/fs/fat16.c
     src/devices/bios_partition.c
     src/devices/serial.c
@@ -48,9 +49,12 @@ set(C_SOURCES
     src/apps/shell/cat.c
     src/apps/shell/cd.c
     src/apps/shell/kill.c
+    src/apps/shell/date.c
+    src/apps/shell/uptime.c
     ../libc/src/string.c
     ../libc/src/stdio.c
     ../libc/src/unistd.c
+    ../libc/src/time.c
 )
 
 set(ROOT_ASM_INCLUDE

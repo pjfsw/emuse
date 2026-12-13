@@ -33,4 +33,10 @@ void command_pwd(const char *arguments);
 /* kill <pid>: end a task, as kill -9 */
 void command_kill(const char *arguments);
 
+/* date [YYYY-MM-DD HH:MM[:SS]]: show the time of day, or set it */
+void command_date(const char *arguments);
+
+/* uptime: show the time since boot */
+void command_uptime(const char *arguments);
+
 #endif

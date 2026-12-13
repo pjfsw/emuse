@@ -6,6 +6,8 @@
 #include "task.h"
 #include "wait_queue.h"
 
+#define TICK_HZ         150     // Timer frequency, see vectors_configure
+
 
 /* Currently running task (also used by scheduler_arch.asm) */
 extern Task *current;
