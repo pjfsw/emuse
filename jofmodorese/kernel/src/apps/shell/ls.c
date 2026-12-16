@@ -56,8 +56,8 @@ static char *put_date(char *text, time_t modified) {
     return text;
 }
 
-void command_ls(const char *arguments) {
-    const char *path = arguments;   // "" is the current directory
+/* List the directory at path ("" is the current one), hidden entries too if show_hidden */
+static void list_directory(const char *path, bool show_hidden) {
     int fd = sysopen(path);
     if (fd < 0) {
         print_error((*path != '\0') ? path : ".", fd);
@@ -66,8 +66,8 @@ void command_ls(const char *arguments) {
     DirectoryEntry entry;
     int result;
     while ((result = sysreaddirectory(fd, &entry)) > 0) {
-        if (entry.is_hidden) {
-            continue;           // Later: shown with -a, once the shell splits arguments
+        if (entry.is_hidden && !show_hidden) {
+            continue;
         }
         // One line, written at once: size (or Dir), date, name
         char line[SIZE_WIDTH + DATE_WIDTH + FILE_NAME_SIZE + 4];
@@ -93,4 +93,34 @@ void command_ls(const char *arguments) {
         print_error((*path != '\0') ? path : ".", result);
     }
     sysclose(fd);
+}
+
+void command_ls(int argc, char *argv[]) {
+    // Options first, then the directories
+    bool show_hidden = false;
+    int first = 1;
+    for (; (first < argc) && (argv[first][0] == '-'); first++) {
+        if ((argv[first][1] == 'a') && (argv[first][2] == '\0')) {
+            show_hidden = true;
+        } else {
+            print(argv[0]);
+            print(": unknown option ");
+            print(argv[first]);
+            print("\n");
+            return;
+        }
+    }
+    if (first == argc) {
+        list_directory("", show_hidden);
+        return;
+    }
+    // Several directories: each with its name above it, as ls does
+    for (int i = first; i < argc; i++) {
+        if ((argc - first) > 1) {
+            print((i > first) ? "\n" : "");
+            print(argv[i]);
+            print(":\n");
+        }
+        list_directory(argv[i], show_hidden);
+    }
 }

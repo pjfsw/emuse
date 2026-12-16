@@ -43,6 +43,7 @@ static const struct {
     { ESRCH, "no such task" },
     { EIO, "device error" },
     { ENOEXEC, "not a program" },
+    { E2BIG, "argument list too long" },
     { ENOMEM, "out of memory" },
     { ENOTDIR, "not a directory" },
     { EISDIR, "is a directory" },

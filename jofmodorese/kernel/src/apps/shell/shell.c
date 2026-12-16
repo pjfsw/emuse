@@ -12,11 +12,20 @@
 #include "errors.h"
 
 #define LINE_LENGTH 64          /* Including terminator */
+#define MAX_ARGUMENTS 16
 
 typedef struct {
     const char *name;
-    void (*run)(const char *arguments);    // The rest of the line after the name, "" if none
+    void (*run)(int argc, char *argv[]);   // As main: argv[0] is the command's name, argv[argc] is NULL
 } Command;
+
+typedef struct {
+   char cmd_line[LINE_LENGTH];
+   int argc;
+   char *argv[MAX_ARGUMENTS+1];         // One more for the NULL after the last word
+} CommandLine;
+
+static CommandLine global_cmd_line;
 
 // The built-in commands. A new command is a file of its own, a
 // prototype in commands.h and a line here.
@@ -68,7 +77,7 @@ int exiting_task(void) {
     return 42;                  // So the exit code shows
 }
 
-void command_process(const char *arguments) {
+void command_process(int argc, char *argv[]) {
     int pid = sysspawn("exiting", exiting_task);
     if (pid < 0) {
         print_error("process", pid);
@@ -98,12 +107,13 @@ void command_process(const char *arguments) {
  * if there is no such program, or the error from sysrun.
  * Later: look in the directories of a PATH variable too.
  */
-static int start_program(const char *name, const char *arguments) {
-    int pid = sysrun(name, arguments);
+static int start_program(char *argv[]) {
+    int pid = sysrun(argv[0], argv);
     if (pid != -ENOENT) {
         return pid;             // Started, or there but not a program
     }
     char path[PATH_SIZE];
+    char *name = argv[0];
     size_t length = strlen(name);
     if ((length + 4) >= PATH_SIZE) {
         return -ENOENT;
@@ -116,12 +126,13 @@ static int start_program(const char *name, const char *arguments) {
     for (int i = 0; i < 5; i++) {
         path[length + i] = ending[i];      // With the terminator
     }
-    return sysrun(path, arguments);
+    return sysrun(path, argv);
 }
 
 /* Run the program called name and wait for it. False if there is no such program */
-static bool run_program(const char *name, const char *arguments) {
-    int pid = start_program(name, arguments);
+static bool run_program(int argc, char *argv[]) {
+    char *name = argv[0];
+    int pid = start_program(argv);
     if (pid == -ENOENT) {
         return false;
     }
@@ -156,24 +167,47 @@ static bool run_program(const char *name, const char *arguments) {
  * line as its arguments: a built-in command, or a program. Returns false
  * if there is neither.
  */
-static bool run_command(char *line) {
-    char *arguments = line;
-    while ((*arguments != '\0') && (*arguments != ' ')) {
+static bool run_command(char *line, CommandLine *cmd_line) {
+    cmd_line->argc = 0;
+    strncpy(cmd_line->cmd_line, line, LINE_LENGTH);
+
+    char *arguments = cmd_line->cmd_line;
+    bool in_argument = false;
+    while ((*arguments != '\0')) {
+        if (!in_argument) {
+            if (*arguments != ' ') {    // Ignore quotes and backslash for now
+                if (cmd_line->argc == MAX_ARGUMENTS) {
+                    print("Too many arguments\n");
+                    return true;
+                }
+                cmd_line->argv[cmd_line->argc] = arguments;                
+                in_argument = true;
+            }
+        } else {
+            if (*arguments == ' ') {            
+                cmd_line->argc++;
+                *arguments = '\0';
+                in_argument = false;
+            }
+        }
         arguments++;
     }
-    if (*arguments == ' ') {
-        *arguments++ = '\0';       // Ends the name
-        while (*arguments == ' ') {
-            arguments++;
-        }
+    if (in_argument) {
+        cmd_line->argc++;
+        *arguments = '\0';
+        in_argument = false;
+    }
+    cmd_line->argv[cmd_line->argc] = NULL;      // The end of the list, as sysrun needs it
+    if (cmd_line->argc == 0) {
+        return true;
     }
     for (unsigned int i = 0; i < COMMAND_COUNT; i++) {
-        if (strcmp(commands[i].name, line) == 0) {
-            commands[i].run(arguments);
+        if (strcmp(commands[i].name, cmd_line->argv[0]) == 0) {
+            commands[i].run(cmd_line->argc, cmd_line->argv);
             return true;
         }
     }
-    return run_program(line, arguments);
+    return run_program(cmd_line->argc, cmd_line->argv);
 }
 
 /* The prompt: the current directory, Amiga style, "SD0:text> " */
@@ -195,7 +229,7 @@ int shell_main(void) {
         if (line[0] == '\0') {
             continue;           /* Empty line: just a new prompt */
         }
-        if (!run_command(line)) {
+        if (!run_command(line, &global_cmd_line)) {
             puts("The command you entered is not known");
         }
     }

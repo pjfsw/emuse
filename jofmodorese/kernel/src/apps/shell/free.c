@@ -7,7 +7,7 @@
 
 #define COLUMN_WIDTH 10
 
-void command_free(const char *arguments) {
+void command_free(int argc, char *argv[]) {
     MemoryInfo info;
     if (sysmemoryinfo(&info) != 0) {
         puts("No memory information");

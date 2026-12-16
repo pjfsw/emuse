@@ -24,6 +24,7 @@
 #define HUNK_EXTENDED_FLAGS 0xC0000000  // ...both set: one more long with them follows
 
 #define MAX_HUNKS           16
+#define MAX_ARGUMENT_BYTES  1024    // All of argv together: the pointers and the strings
 
 // A program being loaded
 typedef struct {
@@ -236,12 +237,43 @@ static const char *base_name(const char *path) {
     return name;
 }
 
-int k_run(REG("d1") const char *path, REG("a1") const char *arguments) {
-    if (path == NULL) {
-        return -EINVAL;
+/*
+ * Copy argv (NULL-terminated) into one block owned by owner: the pointer
+ * array, then the strings it points to. The program gets this as its
+ * argv. Returns the number of words, or -E2BIG or -ENOMEM.
+ */
+static int copy_arguments(char *const argv[], uint16_t owner, char ***copy) {
+    // First pass: how many words, and how many bytes they take
+    int words = 0;
+    uint32_t string_bytes = 0;
+    for (; argv[words] != NULL; words++) {
+        string_bytes += kstrlen(argv[words]) + 1;
     }
-    if (arguments == NULL) {
-        arguments = "";
+    uint32_t size = ((words + 1) * sizeof(char *)) + string_bytes;
+    if (size > MAX_ARGUMENT_BYTES) {
+        return -E2BIG;
+    }
+    char **block = allocate_for_task(size, owner);
+    if (block == NULL) {
+        return -ENOMEM;
+    }
+
+    // Second pass: each string after the pointers, and its address in its slot
+    char *strings = (char *)&block[words + 1];    // After the words' pointers and the NULL
+    for (int i = 0; i < words; i++) {
+        uint32_t length = kstrlen(argv[i]) + 1;
+        kstrlcpy(strings, argv[i], length);
+        block[i] = strings;
+        strings += length;
+    }
+    block[words] = NULL;
+    *copy = block;
+    return words;
+}
+
+int k_run(REG("d1") const char *path, REG("a1") char *const argv[]) {
+    if ((path == NULL) || (argv == NULL)) {
+        return -EINVAL;
     }
     File *file;
     int result = file_open(path, &file);
@@ -268,21 +300,19 @@ int k_run(REG("d1") const char *path, REG("a1") const char *arguments) {
     }
     file->ops->close(file);
 
-    // The arguments, copied into the program's memory: the caller's may be gone when it reads them
-    uint32_t length = kstrlen(arguments);
-    char *copy = NULL;
+    // The words, copied into the program's memory: the caller's may be gone when it reads them
+    char **arguments = NULL;
+    int argc = 0;
     if (result == 0) {
-        copy = allocate_for_task(length + 1, task->id);
-        if (copy == NULL) {
-            result = -ENOMEM;
-        } else {
-            kstrlcpy(copy, arguments, length + 1);
+        argc = copy_arguments(argv, task->id, &arguments);
+        if (argc < 0) {
+            result = argc;
         }
     }
     if (result < 0) {
-        task_discard(task);     // With the memory allocated for it
+        task_discard(task);     // With the memory allocated for it, the copy too
         return result;
     }
-    task_start(task, program.hunks[0], length, (uint32_t)copy);
+    task_start(task, program.hunks[0], argc, (uint32_t)arguments);
     return task->id;
 }

@@ -4,18 +4,23 @@
 #include "syscall.h"
 #include "path.h"
 
-void command_cd(const char *arguments) {
-    if (*arguments == '\0') {
-        command_pwd(arguments);     // As on the Amiga: cd alone shows where you are
+void command_cd(int argc, char *argv[]) {
+    if (argc == 1) {
+        command_pwd(argc, argv);    // As on the Amiga: cd alone shows where you are
         return;
     }
-    int result = syschangedirectory(arguments);
+    if (argc > 2) {
+        print(argv[0]);
+        print(": too many arguments\n");
+        return;
+    }
+    int result = syschangedirectory(argv[1]);
     if (result < 0) {
-        print_error(arguments, result);
+        print_error(argv[1], result);
     }
 }
 
-void command_pwd(const char *arguments) {
+void command_pwd(int argc, char *argv[]) {
     char path[PATH_SIZE];
     if (sysgetcurrentdirectory(path, PATH_SIZE) >= 0) {
         print(path);

@@ -17,8 +17,18 @@ static void print(const char *s) {
     write(STDOUT_FILENO, s, strlen(s));
 }
 
-int main(void) {
+int main(int argc, char *argv[]) {
     puts(greeting);
+
+    // The arguments, as the shell split them: argv[0] is the name as typed
+    for (int i = 0; i < argc; i++) {
+        print("argv[");
+        char digit[2] = { (char)('0' + (i % 10)), '\0' };
+        print(digit);
+        print("] = \"");
+        print(argv[i]);
+        puts("\"");
+    }
 
     bool cleared = true;
     for (unsigned int i = 0; i < sizeof(zeros); i++) {

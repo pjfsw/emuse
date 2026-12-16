@@ -5,14 +5,11 @@
 
 #define BUFFER_SIZE 256         // On the user stack
 
-void command_cat(const char *arguments) {
-    if (*arguments == '\0') {
-        print("Usage: cat <file>\n");
-        return;
-    }
-    int fd = sysopen(arguments);
+/* Print the file at path */
+static void print_file(const char *path) {
+    int fd = sysopen(path);
     if (fd < 0) {
-        print_error(arguments, fd);
+        print_error(path, fd);
         return;
     }
     char buffer[BUFFER_SIZE];
@@ -21,7 +18,17 @@ void command_cat(const char *arguments) {
         syswrite(STDOUT, buffer, length);
     }
     if (length < 0) {
-        print_error(arguments, length);
+        print_error(path, length);
     }
     sysclose(fd);
+}
+
+void command_cat(int argc, char *argv[]) {
+    if (argc < 2) {
+        print("Usage: cat <file...>\n");
+        return;
+    }
+    for (int i = 1; i < argc; i++) {
+        print_file(argv[i]);
+    }
 }

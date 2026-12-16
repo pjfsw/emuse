@@ -75,7 +75,7 @@ static void test_free(TestBlock *blocks, int index) {
  * best fit picks the smallest hole that fits, neighbouring free blocks
  * merge, and freeing everything gives one block again.
  */
-void command_memtest(const char *arguments) {
+void command_memtest(int argc, char *argv[]) {
     TestBlock blocks[TEST_BLOCKS];
     for (int b = 0; b < TEST_BLOCKS; b++) {
         blocks[b].name = (b < 8) ? ('A' + b) : ('X' + (b - 8));

@@ -59,9 +59,9 @@ static void dump_line(const uint8_t *bytes, uint32_t offset) {
     syswrite(STDOUT, line, text - line);
 }
 
-void command_read(const char *arguments) {
+void command_read(int argc, char *argv[]) {
     uint32_t sector;
-    if (!parse_number(arguments, &sector)) {
+    if ((argc != 2) || !parse_number(argv[1], &sector)) {
         puts("Usage: read <sector>");
         return;
     }

@@ -12,7 +12,7 @@ static void put_two_digits(unsigned int n) {
     putchar('0' + (n % 10));
 }
 
-void command_uptime(const char *arguments) {
+void command_uptime(int argc, char *argv[]) {
     unsigned int seconds = sysuptime();
     unsigned int days = seconds / SECONDS_PER_DAY;
     seconds %= SECONDS_PER_DAY;

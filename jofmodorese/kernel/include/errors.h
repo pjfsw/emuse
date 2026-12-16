@@ -12,6 +12,7 @@
 #define EINTR    4      // Interrupted: the task was killed while waiting
 #define EIO      5      // I/O error: the device failed
 #define ENXIO    6      // No such device
+#define E2BIG    7      // Argument list too long
 #define ENOEXEC  8      // Not a program: not a hunk file, or a broken one
 #define EBADF    9      // Bad file descriptor
 #define ECHILD  10      // No such child task to wait for

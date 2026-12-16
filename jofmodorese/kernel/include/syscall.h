@@ -103,10 +103,11 @@ INLINE_ASM("\ttrap\t#0");
 #define syskill(pid) syscall1(SYS_KILL,(pid))
 
 // Load the program in the hunk file at path and start it as a new task,
-// a child of this one, with a copy of arguments (a0, its length in d0).
+// a child of this one, with a copy of argv: a list of strings ending with
+// NULL, argv[0] the name as typed. The program gets d0 = argc, a0 = argv.
 // Returns its pid, to syswait for, or a negative error code: -ENOENT,
-// -ENOEXEC if the file is not a program, -ENOMEM...
-#define sysrun(path, arguments) syscall2(SYS_RUN,(int)(path),(void *)(arguments))
+// -ENOEXEC if the file is not a program, -E2BIG, -ENOMEM...
+#define sysrun(path, argv) syscall2(SYS_RUN,(int)(path),(void *)(argv))
 
 // Seconds since boot
 #define sysuptime() ((unsigned int)syscall0(SYS_UPTIME))

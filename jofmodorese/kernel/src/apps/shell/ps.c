@@ -16,7 +16,7 @@ static const char *state_names[] = {
     [TASK_ZOMBIE]   = "ZOMBIE",
 };
 
-void command_ps(const char *arguments) {
+void command_ps(int argc, char *argv[]) {
     TaskInfo list[PS_CAPACITY];
     int n = systasklist(list, PS_CAPACITY);
     int shown = n < PS_CAPACITY ? n : PS_CAPACITY;

@@ -56,22 +56,25 @@ static bool read_field(const char **text, int digits, char separator, int *value
     return true;
 }
 
-/* Parse "YYYY-MM-DD HH:MM" or "YYYY-MM-DD HH:MM:SS" into date. False if it is not a valid date */
-static bool parse_date(const char *text, struct tm *date) {
+/*
+ * Parse "YYYY-MM-DD" and "HH:MM" or "HH:MM:SS", two words of the command
+ * line, into date. False if it is not a valid date
+ */
+static bool parse_date(const char *day_text, const char *time_text, struct tm *date) {
     int year, month, day, hour, minute;
     int second = 0;
-    if (!read_field(&text, 4, '-', &year) || !read_field(&text, 2, '-', &month) ||
-        !read_field(&text, 2, ' ', &day) || !read_field(&text, 2, ':', &hour) ||
-        !read_field(&text, 2, '\0', &minute)) {
+    if (!read_field(&day_text, 4, '-', &year) || !read_field(&day_text, 2, '-', &month) ||
+        !read_field(&day_text, 2, '\0', &day) || (*day_text != '\0') ||
+        !read_field(&time_text, 2, ':', &hour) || !read_field(&time_text, 2, '\0', &minute)) {
         return false;
     }
-    if (*text == ':') {
-        text++;
-        if (!read_field(&text, 2, '\0', &second)) {
+    if (*time_text == ':') {
+        time_text++;
+        if (!read_field(&time_text, 2, '\0', &second)) {
             return false;
         }
     }
-    if ((*text != '\0') || (year < 1970) || (year > LATEST_YEAR) || (month < 1) || (month > 12) ||
+    if ((*time_text != '\0') || (year < 1970) || (year > LATEST_YEAR) || (month < 1) || (month > 12) ||
         (day < 1) || (hour > 23) || (minute > 59) || (second > 59)) {
         return false;
     }
@@ -107,10 +110,10 @@ static void print_date(time_t seconds) {
     putchar('\n');
 }
 
-void command_date(const char *arguments) {
-    if (*arguments != '\0') {
+void command_date(int argc, char *argv[]) {
+    if (argc > 1) {
         struct tm date;
-        if (!parse_date(arguments, &date)) {
+        if ((argc != 3) || !parse_date(argv[1], argv[2], &date)) {
             print("Usage: date [YYYY-MM-DD HH:MM[:SS]]\n");
             return;
         }
