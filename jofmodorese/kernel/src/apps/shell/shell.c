@@ -173,22 +173,28 @@ static bool run_command(char *line, CommandLine *cmd_line) {
 
     char *arguments = cmd_line->cmd_line;
     bool in_argument = false;
-    while ((*arguments != '\0')) {
-        if (!in_argument) {
-            if (*arguments != ' ') {    // Ignore quotes and backslash for now
+    char argument_end_char = ' ';
+
+    while (*arguments != '\0') {
+        if (!in_argument) {   
+            if (*arguments != ' ') {   
                 if (cmd_line->argc == MAX_ARGUMENTS) {
                     print("Too many arguments\n");
                     return true;
                 }
-                cmd_line->argv[cmd_line->argc] = arguments;                
+                if ((*arguments == '"') || (*arguments == '\'')) {
+                    argument_end_char = *arguments;
+                    cmd_line->argv[cmd_line->argc] = arguments +1;                
+                } else {
+                    argument_end_char = ' ';
+                    cmd_line->argv[cmd_line->argc] = arguments;                
+                }
                 in_argument = true;
             }
-        } else {
-            if (*arguments == ' ') {            
-                cmd_line->argc++;
-                *arguments = '\0';
-                in_argument = false;
-            }
+        } else if (*arguments == argument_end_char) {
+            cmd_line->argc++;
+            *arguments = '\0';
+            in_argument = false;
         }
         arguments++;
     }
