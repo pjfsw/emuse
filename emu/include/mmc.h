@@ -39,6 +39,9 @@ typedef struct {
     uint8_t expectedCommand; 
     uint8_t responsePtr;
     uint16_t bytesLeft;
+    uint16_t delayLeft;         // Bytes still to send before the read data token, or busy after a write
+    uint32_t random;            // State of the generator for the varying delays
+    uint32_t writeCount;        // Writes so far: every so often one gets a long busy time
     bool initialised;
     bool okResponse;
     bool lastClock;

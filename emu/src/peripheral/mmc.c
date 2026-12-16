@@ -2,6 +2,31 @@
 #include <stdio.h>
 #include "mmc.h"
 
+// Delays like a real card's, in bytes clocked by the host. At the BIOS's
+// bit-banged speed a byte takes about 17 us (256 cycles at 14.7 MHz).
+// A read sends 0xFF bytes before the data token: well within the BIOS's
+// 256 bytes. A write is followed by a busy time, MISO low, while the card
+// programs the flash: usually a few ms, now and then much longer when the
+// card tidies up internally. The BIOS waits up to 32768 bytes.
+#define READ_DELAY_MIN          4       // About 0.1 ms
+#define READ_DELAY_RANGE        45      // Up to 48 bytes, about 0.8 ms
+#define WRITE_BUSY_MIN          60      // About 1 ms
+#define WRITE_BUSY_RANGE        181     // Up to 240 bytes, about 4 ms
+#define WRITE_SLOW_EVERY        32      // One write in this many is slow
+#define WRITE_SLOW_MIN          1500    // About 25 ms
+#define WRITE_SLOW_RANGE        3501    // Up to 5000 bytes, about 85 ms
+#define RANDOM_SEED             0x2545F491  // Fixed: every run has the same delays, so problems repeat
+
+/* The next number from a xorshift generator: cheap, and the same sequence every run */
+static uint32_t nextRandom(Mmc *mmc) {
+    uint32_t x = mmc->random;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    mmc->random = x;
+    return x;
+}
+
 void mmcInit(Mmc *mmc, Spi *spi, SectorFunc readSectorFunc, SectorFunc writeSectorFunc, void *sectorFuncUserdata,
     bool cardInserted) {
     memset(mmc, 0, sizeof(Mmc));
@@ -11,6 +36,7 @@ void mmcInit(Mmc *mmc, Spi *spi, SectorFunc readSectorFunc, SectorFunc writeSect
     mmc->writeSectorFunc = writeSectorFunc;
     mmc->sectorFuncUserdata = sectorFuncUserdata;
     mmc->cardInserted = cardInserted;
+    mmc->random = RANDOM_SEED;
 }
 
 static inline void resetRead(Mmc *mmc) {
@@ -154,6 +180,7 @@ static void stateWaitCommand(Mmc *mmc, uint8_t clk) {
                 printf("MMC: Read sector %d\n", sector);
                 mmc->output = 0;
                 mmc->readSectorFunc(sector, mmc->sectorBuffer, mmc->sectorFuncUserdata);
+                mmc->delayLeft = READ_DELAY_MIN + (nextRandom(mmc) % READ_DELAY_RANGE);
                 initStateWriteByte(mmc, MMC_READ_SECTOR_TOKEN);
                 return;
             } else if (command == 0x58) { // Write sector
@@ -214,6 +241,12 @@ static void stateAfterCommandResponse(Mmc *mmc, uint8_t clk) {
 
 static void stateReadSectorToken(Mmc *mmc, uint8_t clk) {
     if (clk) {
+        return;
+    }
+    if (mmc->delayLeft > 0) {
+        mmc->delayLeft--;
+        mmc->output = 0xFF;     // Not ready yet: the data token comes later
+        initStateWriteByte(mmc, MMC_READ_SECTOR_TOKEN);
         return;
     }
     mmc->output = 0xFE;
@@ -304,6 +337,12 @@ static void stateWriteSectorCrc(Mmc *mmc, uint8_t clk) {
         } else {
             mmc->output = 0x0d; // Data rejected, write error
         }
+        mmc->writeCount++;
+        if ((mmc->writeCount % WRITE_SLOW_EVERY) == 0) {
+            mmc->delayLeft = WRITE_SLOW_MIN + (nextRandom(mmc) % WRITE_SLOW_RANGE);
+        } else {
+            mmc->delayLeft = WRITE_BUSY_MIN + (nextRandom(mmc) % WRITE_BUSY_RANGE);
+        }
         initStateWriteByte(mmc, MMC_WRITE_SECTOR_RESPONSE);
     }
 }
@@ -312,7 +351,13 @@ static void stateWriteSectorResponse(Mmc *mmc, uint8_t clk) {
     if (clk) {
         return;
     }
-    // Write is instant, so never busy. MISO stays high while waiting for the next command.
+    if (mmc->delayLeft > 0) {
+        mmc->delayLeft--;
+        mmc->output = 0x00;     // Busy: MISO held low while the card programs the flash
+        initStateWriteByte(mmc, MMC_WRITE_SECTOR_RESPONSE);
+        return;
+    }
+    // Ready: MISO stays high while waiting for the next command
     mmc->command = 0;
     mmc->commandPtr = 0;
     initStateWaitByte(mmc, MMC_WAIT_COMMAND);
