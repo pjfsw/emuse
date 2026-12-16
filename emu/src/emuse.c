@@ -19,6 +19,7 @@ typedef struct {
     uint32_t cpuFreq;
     char romFile[1024];
     char mmcFile[1024];
+    char mmcSaveFile[1024];     // Where the card is written when the emulator exits, "" for nowhere
     bool startRunning;
     bool terminalDetached;
     char uploadFile[1024];
@@ -30,7 +31,7 @@ void readArgs(Args *args, int argc, char *argv[]) {
     args->cpuFreq = 14745600;
 
     int c;
-    while ((c = getopt(argc, argv, "z:r:m:gdu:")) != -1) {
+    while ((c = getopt(argc, argv, "z:r:m:w:gdu:")) != -1) {
         switch(c) {
             case 'z':
                 args->cpuFreq = atoi(optarg);
@@ -40,6 +41,9 @@ void readArgs(Args *args, int argc, char *argv[]) {
                 break;
             case 'm':
                 strcpy(args->mmcFile, optarg);
+                break;
+            case 'w':
+                snprintf(args->mmcSaveFile, sizeof(args->mmcSaveFile), "%s", optarg);
                 break;
             case 'g':
                 args->startRunning = true;
@@ -55,6 +59,7 @@ void readArgs(Args *args, int argc, char *argv[]) {
     printf("Cfg->CPU speed: %d MHz (change with -z <speed>)\n", args->cpuFreq);
     printf("Cfg->ROM file:  \"%s\" (change with -r <romfile>\n", args->romFile);
     printf("Cfg->MMC image: \"%s\" (change with -m <mmcimage>\n", args->mmcFile);
+    printf("Cfg->MMC save:  \"%s\" (the card is written there on exit, set with -w <file>)\n", args->mmcSaveFile);
     printf("Cfg->Start:     %s (start running with -g)\n", args->startRunning ? "running" : "paused");
     printf("Cfg->Upload:    \"%s\" (sent with Ctrl+Shift+U, change with -u <file>)\n", args->uploadFile);
     printf("Cfg->Terminal:  %s (start detached with -d, toggle with Ctrl+Shift+D)\n", args->terminalDetached ? "detached" : "attached");
@@ -71,6 +76,17 @@ size_t loadFile(const char *filename, void *buffer, size_t maxSize) {
     fclose(file);
 
     return bytesRead;
+}
+
+/* Write size bytes from buffer to filename. Returns false if it could not be written */
+static bool saveFile(const char *filename, const void *buffer, size_t size) {
+    FILE *file = fopen(filename, "wb");
+    if (!file) {
+        return false;
+    }
+    size_t bytesWritten = fwrite(buffer, 1, size, file);
+    bool closed = (fclose(file) == 0);
+    return closed && (bytesWritten == size);
 }
 
 static const uint32_t TIMER_ACK_BASE = 0xa00000;
@@ -295,6 +311,14 @@ int main(int argc, char* argv[]) {
     }
     appRun(&app);
     appDestroy(&app);
+    if (strlen(args.mmcSaveFile) > 0) {
+        // The whole card as the emulated machine left it: check it with fsck.fat, mtools...
+        if (saveFile(args.mmcSaveFile, storage.data, storage.capacity)) {
+            printf("Saved MMC card to \"%s\"\n", args.mmcSaveFile);
+        } else {
+            fprintf(stderr, "Failed to save MMC card to \"%s\"\n", args.mmcSaveFile);
+        }
+    }
     sectorStorageFree(&storage);
     return 0;
 }
