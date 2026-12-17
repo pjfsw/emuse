@@ -49,6 +49,8 @@ static const struct {
     { EISDIR, "is a directory" },
     { EINVAL, "invalid argument" },
     { EMFILE, "too many open files" },
+    { ENOSPC, "no space" },
+    { EROFS, "read-only" },
     { ENAMETOOLONG, "name too long" },
 };
 

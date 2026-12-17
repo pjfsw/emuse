@@ -5,6 +5,7 @@
 
 #include "types.h"
 #include "syscall.h"
+#include "fcntl.h"
 #include "string.h"
 #include "stdio.h"
 #include "path.h"
@@ -54,7 +55,7 @@ static const Command commands[] = {
 static int lister_task(void) {
     DirectoryEntry entry;
     for (unsigned int round = 1; ; round++) {
-        int fd = sysopen("SD0:");
+        int fd = sysopen("SD0:", O_RDONLY);
         while (sysreaddirectory(fd, &entry) > 0) {
         }
         sysclose(fd);

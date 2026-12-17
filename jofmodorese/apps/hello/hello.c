@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <string.h>
 #include <syscall.h>
 #include <path.h>
@@ -40,6 +41,16 @@ int main(int argc, char *argv[]) {
 
     counter++;
     puts((counter == 42) ? "DATA was 41: ok" : "DATA was wrong!");
+
+    // Errors the POSIX way: -1, the reason in errno, and perror to show it
+    if (open("no-such-file.txt", O_RDONLY) < 0) {
+        perror("no-such-file.txt");
+    }
+    int fd = open("SD0:", O_RDONLY);
+    if (lseek(fd, 0, SEEK_END) < 0) {
+        perror("lseek SEEK_END");
+    }
+    close(fd);
 
     char directory[PATH_SIZE];
     if (sysgetcurrentdirectory(directory, PATH_SIZE) >= 0) {

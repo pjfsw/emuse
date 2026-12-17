@@ -124,11 +124,12 @@ INLINE_ASM("\ttrap\t#0");
 // when programs can read files instead.
 #define sysreadsector(device, sector, buffer) syscall3(SYS_READ_SECTOR,(device),(void *)(buffer),(sector))
 
-// Open path for reading: "VOLUME:DIRECTORY/FILE", "/DIRECTORY/FILE" on
-// the current volume, or relative to the current directory (path.h).
-// Names ignore case.
-// Returns the fd, or a negative error code: -ENOENT, -ENOTDIR, -EMFILE...
-#define sysopen(path) syscall1(SYS_OPEN,(int)(path))
+// Open path: "VOLUME:DIRECTORY/FILE", "/DIRECTORY/FILE" on the current
+// volume, or relative to the current directory (path.h). Names ignore
+// case. flags from fcntl.h: O_RDONLY, O_WRONLY or O_RDWR, and O_TRUNC.
+// The file must exist. Returns the fd, or a negative error code:
+// -ENOENT, -ENOTDIR, -EISDIR, -EROFS, -EMFILE...
+#define sysopen(path, flags) syscall3(SYS_OPEN,(int)(path),(void *)0,(flags))
 
 // Close fd. Returns 0, or -EBADF. Files still open are closed when the task exits
 #define sysclose(fd) syscall1(SYS_CLOSE,(fd))

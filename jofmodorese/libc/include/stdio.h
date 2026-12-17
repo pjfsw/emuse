@@ -19,4 +19,11 @@ int putchar(int c);
  */
 int puts(const char *s);
 
+/*
+ * Write s, ": " and the text for errno to standard error, then a
+ * newline: why the last libc call failed. Only the text if s is NULL
+ * or "".
+ */
+void perror(const char *s);
+
 #endif

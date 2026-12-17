@@ -2,12 +2,13 @@
 #include "output.h"
 
 #include "syscall.h"
+#include "fcntl.h"
 
 #define BUFFER_SIZE 256         // On the user stack
 
 /* Print the file at path */
 static void print_file(const char *path) {
-    int fd = sysopen(path);
+    int fd = sysopen(path, O_RDONLY);
     if (fd < 0) {
         print_error(path, fd);
         return;

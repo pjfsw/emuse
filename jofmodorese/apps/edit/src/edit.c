@@ -17,6 +17,9 @@
 #define MAX_LINE_LENGTH 256
 #define MAX_LINES 999
 
+#define KEY_SAVE        15      // Ctrl-O, "write out" as in nano. Not Ctrl-S: terminals may take it as XOFF
+#define STATUS_WIDTH    16      // The line and column at the right of the status line
+
 typedef struct {
     char text[MAX_LINES][MAX_LINE_LENGTH];    
     int16_t freeSlots[MAX_LINES];
@@ -35,6 +38,8 @@ typedef struct {
     int width;
     int height;
     int linesHeight;
+    // The file being edited, "" if none was given
+    char *fileName;
 } Data;
 
 static Data global_data;
@@ -275,6 +280,109 @@ static void updateStatusLineAndSetCursor(Data *data) {
     concrson();
 }
 
+// Show text at the left of the status line, after the file name was there.
+// The cursor goes back to where it was with updateStatusLineAndSetCursor
+static void showStatus(Data *data, const char *text) {
+    concrsoff();
+    conreverse();
+    consetcrs(data->height, 1);
+    int length = 0;
+    for (; (text[length] != '\0') && (length < data->width - STATUS_WIDTH - 1); length++) {
+        conputc(text[length]);
+    }
+    for (; length < data->width - STATUS_WIDTH - 1; length++) {
+        conputc(' ');
+    }
+    connormal();
+}
+
+/*
+ * Write all lines to the file, a newline after each, through fileBuf so
+ * the card gets whole sectors. Returns the number of bytes written, or
+ * a negative error code (DOS_ERROR_NO_SPACE: the file can not grow that much yet)
+ */
+static int32_t saveFile(Data *data) {
+    DosCtx ctx;
+    int32_t result = dosOpenWrite(&ctx, data->fileName);
+    if (result < 0) {
+        return result;
+    }
+    int32_t total = 0;
+    uint32_t used = 0;
+    for (int i = 0; (i < data->count) && (result >= 0); i++) {
+        const char *line = getLineAt(data, i);
+        int j = 0;
+        while (result >= 0) {
+            fileBuf[used++] = (line[j] != '\0') ? line[j] : '\n';
+            if (used == sizeof(fileBuf)) {
+                result = dosWriteFile(&ctx, fileBuf, used);
+                if ((result >= 0) && ((uint32_t)result < used)) {
+                    result = DOS_ERROR_NO_SPACE;    // Not all of it: the file could not grow
+                }
+                total += (result > 0) ? result : 0;
+                used = 0;
+            }
+            if (line[j] == '\0') {
+                break;
+            }
+            j++;
+        }
+    }
+    if ((result >= 0) && (used > 0)) {
+        result = dosWriteFile(&ctx, fileBuf, used);
+        if ((result >= 0) && ((uint32_t)result < used)) {
+            result = DOS_ERROR_NO_SPACE;
+        }
+        total += (result > 0) ? result : 0;
+    }
+    int32_t closed = dosCloseFile(&ctx);
+    if (result < 0) {
+        return result;
+    }
+    return (closed < 0) ? closed : total;
+}
+
+// Save, and tell how it went on the status line
+static void save(Data *data) {
+    if (data->fileName[0] == '\0') {
+        showStatus(data, "No file name: start edit with one");
+        return;
+    }
+    int32_t result = saveFile(data);
+    if (result >= 0) {
+        char text[40];
+        int length = 0;
+        const char *saved = "Saved ";
+        while (*saved != '\0') {
+            text[length++] = *saved++;
+        }
+        char digits[11];
+        int count = 0;
+        unsigned int n = result;
+        do {
+            digits[count++] = '0' + (n % 10);
+            n /= 10;
+        } while (n != 0);
+        while (count > 0) {
+            text[length++] = digits[--count];
+        }
+        const char *bytes = " bytes";
+        while (*bytes != '\0') {
+            text[length++] = *bytes++;
+        }
+        text[length] = '\0';
+        showStatus(data, text);
+    } else if (result == DOS_ERROR_NOT_SUPPORTED) {
+        showStatus(data, "Saving is not possible here");     // The legacy build
+    } else if (result == DOS_ERROR_NOT_FOUND) {
+        showStatus(data, "Save failed: file not found (new files come later)");
+    } else if (result == DOS_ERROR_NO_SPACE) {
+        showStatus(data, "Save failed: too big for the file's space (for now)");
+    } else {
+        showStatus(data, "Save failed");
+    }
+}
+
 static void refresh(Data *data) {
     data->width = conwidth();
     data->height = conheight();
@@ -287,7 +395,7 @@ static void refresh(Data *data) {
         conputc(' ');
     }
     concrsleft(data->width);
-    conputs("/SOMEFILE.TXT");
+    conputs(data->fileName);
     connormal();
     consetcrs(1,1);
     consetarea(1,data->linesHeight);
@@ -558,6 +666,12 @@ static void run(Data *data) {
         int curRow = data->row+data->top;
         int key = readKey();
         int len;
+        if (key == KEY_SAVE) {
+            // Not a case in the switch below: see its TODO
+            save(data);
+            updateStatusLineAndSetCursor(data);
+            continue;
+        }
         if ((key >= 32) && (key < 255)) {
             if (addChar(data, key)) {
                 moveRight(data);
@@ -668,6 +782,7 @@ int editMain(char *inputFile) {
     conputs("\x1b[?1049h");
     Data *data = &global_data;
     dataInit(data, inputFile);    
+    data->fileName = inputFile;     // After dataInit, which clears data
     run(data);
     conresetarea();
     connormal();

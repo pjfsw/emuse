@@ -3,6 +3,7 @@
 
 #include "types.h"
 #include "syscall.h"
+#include "fcntl.h"
 #include "string.h"
 #include "time.h"
 #include "directory_entry.h"
@@ -58,7 +59,7 @@ static char *put_date(char *text, time_t modified) {
 
 /* List the directory at path ("" is the current one), hidden entries too if show_hidden */
 static void list_directory(const char *path, bool show_hidden) {
-    int fd = sysopen(path);
+    int fd = sysopen(path, O_RDONLY);
     if (fd < 0) {
         print_error((*path != '\0') ? path : ".", fd);
         return;

@@ -4,6 +4,9 @@
 
     xdef _dosCreateCtx
     xdef _dosReadFile
+    xdef _dosOpenWrite
+    xdef _dosWriteFile
+    xdef _dosCloseFile
 
     macro DOS_OPEN
         move.l a6,-(sp)
@@ -26,3 +29,14 @@ _dosReadFile:
     DOS_CLOSE
     rts
     
+
+; Writing files: the BIOS has no call for it, so the legacy build can not
+; save. Opening for writing and writing fail, closing does nothing
+_dosOpenWrite:
+_dosWriteFile:
+    moveq #-1,d0                ; DOS_ERROR_NOT_SUPPORTED in dos.h
+    rts
+
+_dosCloseFile:
+    moveq #0,d0
+    rts

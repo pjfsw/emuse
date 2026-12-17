@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <syscall.h>
+#include <errno.h>
 
 int getchar(void) {
     unsigned char character;
@@ -23,4 +24,14 @@ int puts(const char *s) {
         return EOF;
     }
     return 0;
+}
+
+void perror(const char *s) {
+    if ((s != NULL) && (*s != '\0')) {
+        syswrite(STDERR, s, strlen(s));
+        syswrite(STDERR, ": ", 2);
+    }
+    const char *text = strerror(errno);
+    syswrite(STDERR, text, strlen(text));
+    syswrite(STDERR, "\n", 1);
 }

@@ -1,16 +1,19 @@
 // The console, file and memory functions of console.h, dos.h and memory.h
-// for the new kernel, through its system calls. The legacy build has the
-// same functions in asm/console.asm, asm/dos.asm and asm/memory.asm,
-// through the BIOS. They send the same escape sequences as the BIOS.
+// for the new kernel, through the C library (open, read, write, close).
+// The legacy build has the same functions in asm/console.asm, asm/dos.asm
+// and asm/memory.asm, through the BIOS. They send the same escape
+// sequences as the BIOS.
 
-#include <syscall.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
 #include <string.h>
 #include "console.h"
 #include "dos.h"
 #include "memory.h"
 
 static void write_text(const char *text) {
-    syswrite(STDOUT, text, strlen(text));
+    write(STDOUT_FILENO, text, strlen(text));
 }
 
 /* ESC [ number letter: the cursor movements */
@@ -30,7 +33,7 @@ static void write_sequence(int number, char letter) {
         sequence[length++] = digits[--count];
     }
     sequence[length++] = letter;
-    syswrite(STDOUT, sequence, length);
+    write(STDOUT_FILENO, sequence, length);
 }
 
 void conclrline(void) {
@@ -56,7 +59,7 @@ void consetcrs(REG("d0") int y, REG("d1") int x) {
         text[length++] = digits[--count];
     }
     text[length++] = 'H';
-    syswrite(STDOUT, text, length);
+    write(STDOUT_FILENO, text, length);
 }
 
 void concrsright(REG("d0") int steps) {
@@ -100,7 +103,7 @@ void conputs(REG("a1") const char *str) {
 }
 
 void conputc(REG("d0") unsigned char c) {
-    syswrite(STDOUT, &c, 1);
+    write(STDOUT_FILENO, &c, 1);
 }
 
 void conputhex32(REG("d0") unsigned int value) {
@@ -110,7 +113,7 @@ void conputhex32(REG("d0") unsigned int value) {
         text[i] = hex_digits[value & 15];
         value >>= 4;
     }
-    syswrite(STDOUT, text, 8);
+    write(STDOUT_FILENO, text, 8);
 }
 
 /*
@@ -120,7 +123,7 @@ void conputhex32(REG("d0") unsigned int value) {
  */
 int REG("d0") congetc() {
     unsigned char c;
-    if (sysread(STDIN, &c, 1) != 1) {
+    if (read(STDIN_FILENO, &c, 1) != 1) {
         return CONEOF;
     }
     return (c == '\n') ? 13 : c;
@@ -132,16 +135,36 @@ int REG("d0") congetc() {
  * BIOS version has no close either: the kernel closes it then.
  */
 int32_t REG("d0") dosCreateCtx(REG("a0") DosCtx *ctx, REG("a1") const char *path) {
-    int fd = sysopen(path);
+    int fd = open(path, O_RDONLY);
     if (fd < 0) {
-        return fd;
+        return -errno;          // The DOS_ERROR_ values are the negative error codes
     }
     ctx->partitionId = fd;
     return 0;
 }
 
 int32_t REG("d0") dosReadFile(REG("a0") DosCtx *ctx, REG("a1") void *buffer, REG("d0") uint32_t length) {
-    return sysread(ctx->partitionId, buffer, length);
+    ssize_t result = read(ctx->partitionId, buffer, length);
+    return (result < 0) ? -errno : result;
+}
+
+int32_t REG("d0") dosOpenWrite(REG("a0") DosCtx *ctx, REG("a1") const char *path) {
+    int fd = open(path, O_WRONLY | O_TRUNC);
+    if (fd < 0) {
+        return -errno;
+    }
+    ctx->partitionId = fd;
+    return 0;
+}
+
+int32_t REG("d0") dosWriteFile(REG("a0") DosCtx *ctx, REG("a1") const void *buffer, REG("d0") uint32_t length) {
+    ssize_t result = write(ctx->partitionId, buffer, length);
+    return (result < 0) ? -errno : result;
+}
+
+int32_t REG("d0") dosCloseFile(REG("a0") DosCtx *ctx) {
+    // The kernel frees unused clusters and updates the entry
+    return (close(ctx->partitionId) < 0) ? -errno : 0;
 }
 
 void memclr(REG("a0") void *address, REG("d0") int count) {

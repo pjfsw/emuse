@@ -22,4 +22,7 @@ char *strncpy(char *destination, const char *source, size_t count);
 /* Append source to the end of destination, which must have room. Returns destination */
 char *strcat(char *destination, const char *source);
 
+/* A short text for an error code from errno.h (ENOENT: "No such file or directory") */
+char *strerror(int error);
+
 #endif

@@ -88,5 +88,6 @@ File *console_file(Console *con) {
     con->file.position = 0;
     con->file.size = 0;
     con->file.is_directory = false;
+    con->file.writable = true;
     return &con->file;
 }

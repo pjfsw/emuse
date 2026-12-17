@@ -1,4 +1,5 @@
 #include <string.h>
+#include <errno.h>
 
 size_t strlen(const char *s) {
     const char *p = s;
@@ -34,4 +35,42 @@ char *strcat(char *destination, const char *source) {
     }
     *end = '\0';
     return destination;
+}
+
+// The texts for strerror, as in POSIX
+static const struct {
+    int error;
+    const char *text;
+} error_texts[] = {
+    { EPERM, "Operation not permitted" },
+    { ENOENT, "No such file or directory" },
+    { ESRCH, "No such task" },
+    { EINTR, "Interrupted" },
+    { EIO, "Input/output error" },
+    { ENXIO, "No such device" },
+    { E2BIG, "Argument list too long" },
+    { ENOEXEC, "Not a program" },
+    { EBADF, "Bad file descriptor" },
+    { ECHILD, "No child task" },
+    { EAGAIN, "Resource temporarily unavailable" },
+    { ENOMEM, "Out of memory" },
+    { ENOTDIR, "Not a directory" },
+    { EISDIR, "Is a directory" },
+    { EINVAL, "Invalid argument" },
+    { EMFILE, "Too many open files" },
+    { ENOSPC, "No space left" },
+    { ESPIPE, "Illegal seek" },
+    { EROFS, "Read-only file system" },
+    { ERANGE, "Result out of range" },
+    { ENAMETOOLONG, "File name too long" },
+    { ENOSYS, "Function not implemented" },
+};
+
+char *strerror(int error) {
+    for (unsigned int i = 0; i < (sizeof(error_texts) / sizeof(error_texts[0])); i++) {
+        if (error_texts[i].error == error) {
+            return (char *)error_texts[i].text;
+        }
+    }
+    return "Unknown error";
 }

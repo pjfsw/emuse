@@ -4,6 +4,7 @@
 #include "scheduler.h"
 #include "syscall.h"
 #include "errors.h"
+#include "fcntl.h"
 
 // Only the task itself uses its files table (and the scheduler, while
 // creating it), so it needs no lock
@@ -16,10 +17,11 @@ static File *get_file(int fd) {
     return current->files[fd];
 }
 
-static void close_file(File *file) {
-    if (file->ops->close != NULL) {
-        file->ops->close(file);
+static int close_file(File *file) {
+    if (file->ops->close == NULL) {
+        return 0;               // Never freed: the console
     }
+    return file->ops->close(file);
 }
 
 void file_descriptors_init(Task *task) {
@@ -45,7 +47,7 @@ void file_descriptors_close_all(Task *task) {
     }
 }
 
-int k_open(REG("d1") const char *path) {
+int k_open(REG("d1") const char *path, REG("d2") int flags) {
     if (path == NULL) {
         return -EINVAL;
     }
@@ -61,6 +63,17 @@ int k_open(REG("d1") const char *path) {
     if (result < 0) {
         return result;
     }
+    if ((flags & O_ACCMODE) != O_RDONLY) {
+        if (file->is_directory || (file->ops->write == NULL)) {
+            int error = file->is_directory ? -EISDIR : -EROFS;
+            close_file(file);
+            return error;
+        }
+        file->writable = true;
+        if (((flags & O_TRUNC) != 0) && (file->ops->truncate != NULL)) {
+            file->ops->truncate(file);
+        }
+    }
     current->files[fd] = file;
     return fd;
 }
@@ -71,8 +84,7 @@ int k_close(REG("d1") int fd) {
         return -EBADF;
     }
     current->files[fd] = NULL;
-    close_file(file);
-    return 0;
+    return close_file(file);
 }
 
 int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
@@ -91,8 +103,8 @@ int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
 
 int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length) {
     File *file = get_file(fd);
-    if ((file == NULL) || (file->ops->write == NULL)) {
-        return -EBADF;          // Not open, or not writable (FAT is read-only)
+    if ((file == NULL) || (file->ops->write == NULL) || !file->writable) {
+        return -EBADF;          // Not open, or not opened for writing
     }
     if ((buffer == NULL) || (length < 0)) {
         return -EINVAL;

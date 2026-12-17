@@ -16,13 +16,15 @@ void file_descriptors_init(Task *task);
 void file_descriptors_close_all(Task *task);
 
 /*
- * The SYS_OPEN system call: open path ("VOLUME:DIRECTORY/FILE", see
- * file_open) for reading. Returns the fd, -EMFILE if the table is
- * full, or the error from file_open (-ENOENT, -ENOTDIR, ...).
+ * The SYS_OPEN system call: open path (see path.h) with flags from
+ * fcntl.h: O_RDONLY, O_WRONLY or O_RDWR, and O_TRUNC. The file must
+ * exist. Returns the fd, -EMFILE if the table is full, -EISDIR for a
+ * directory opened for writing, -EROFS for a file that can not be
+ * written, or the error from file_open (-ENOENT, -ENOTDIR, ...).
  */
-int k_open(REG("d1") const char *path);
+int k_open(REG("d1") const char *path, REG("d2") int flags);
 
-/* The SYS_CLOSE system call. Returns 0, or -EBADF */
+/* The SYS_CLOSE system call: finishes writes. Returns 0, -EBADF, or an error from finishing them (-EIO) */
 int k_close(REG("d1") int fd);
 
 /*

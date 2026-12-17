@@ -18,16 +18,19 @@ struct File;
 typedef struct {
     // Read up to length bytes at the position. Returns the number read, 0 at the end, or -EISDIR
     int  (*read)(struct File *file, void *buffer, uint32_t length);
-    // Write length bytes at the position. Returns the number written
+    // Write length bytes at the position. Returns the number written, or a negative error code
     int  (*write)(struct File *file, const void *buffer, uint32_t length);
+    // Make the file empty: size and position 0 (sysopen with O_TRUNC)
+    int  (*truncate)(struct File *file);
     // Set the position. Returns it, or a negative error code
     int  (*seek)(struct File *file, uint32_t position);
     // Next entry of a directory. Returns 1 for an entry, 0 when there are no more, or -ENOTDIR
     int  (*read_directory)(struct File *file, DirectoryEntry *entry);
     // Find name (one path component) in directory, open it as *result. Returns 0 or -ENOENT
     int  (*lookup)(struct File *directory, const char *name, struct File **result);
-    // Free the file. NULL: it is never freed (the console's File, shared by its tasks)
-    void (*close)(struct File *file);
+    // Finish writes and free the file. Returns 0, or an error from finishing (-EIO).
+    // NULL: it is never freed (the console's File, shared by its tasks)
+    int  (*close)(struct File *file);
 } FileOps;
 
 typedef struct File {
@@ -35,6 +38,7 @@ typedef struct File {
     uint32_t position;          // Next byte (or directory entry) to read
     uint32_t size;              // In bytes, 0 for directories
     bool     is_directory;
+    bool     writable;          // Opened for writing: sysopen with O_WRONLY or O_RDWR
 } File;
 
 #endif
