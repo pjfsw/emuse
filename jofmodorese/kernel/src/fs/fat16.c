@@ -75,7 +75,7 @@ typedef struct {
     uint16_t next_free;         // Where the search for a free cluster starts: after the last one handed out
     uint8_t  sectors_per_cluster;
     uint8_t  cluster_shift;     // log2 of the cluster size in bytes
-    uint32_t fat_sector_number; // The FAT sector in fat_sector, 0 if none (sector 0 is never in the FAT)
+    uint32_t fat_sector_number; // The sector of the first FAT in fat_sector, 0 if none (sector 0 is never in the FAT)
     uint8_t  fat_sector[SECTOR_SIZE];   // The last FAT sector used: following a chain mostly stays in it
     uint32_t sector_number;     // The sector in sector, or NO_SECTOR
     uint8_t  sector[SECTOR_SIZE];       // For the boot sector, and for reads and writes of part of a
@@ -157,18 +157,44 @@ static bool is_valid_cluster(Fat16Volume *volume, uint16_t cluster) {
 }
 
 /*
+ * Make the sector of the first FAT that holds the entry of cluster the
+ * one in fat_sector, reading it unless it is there already. The other
+ * copies are never read: they are written as copies of the first.
+ * Returns 0, or a negative error code. Lock held.
+ */
+static int load_fat_sector(Fat16Volume *volume, uint16_t cluster) {
+    uint32_t sector = volume->fat_start + (cluster / FAT_ENTRIES_PER_SECTOR);
+    if (sector == volume->fat_sector_number) {
+        return 0;
+    }
+    int result = read_sector(volume, sector, volume->fat_sector);
+    volume->fat_sector_number = (result < 0) ? 0 : sector;     // Half read: not valid
+    return result;
+}
+
+/*
+ * Write fat_sector to the card, to the first FAT and the same place in
+ * every other copy. Returns 0, or a negative error code. Lock held.
+ */
+static int write_fat_sector(Fat16Volume *volume) {
+    for (uint8_t copy = 0; copy < volume->fat_count; copy++) {
+        uint32_t sector = volume->fat_sector_number + ((uint32_t)copy * volume->sectors_per_fat);
+        int result = write_sector(volume, sector, volume->fat_sector);
+        if (result < 0) {
+            return result;
+        }
+    }
+    return 0;
+}
+
+/*
  * The FAT entry of cluster: the next cluster of its chain, END_OF_CHAIN
  * or more for the last one. Or a negative error code. Lock held.
  */
 static int next_cluster(Fat16Volume *volume, uint16_t cluster) {
-    uint32_t sector = volume->fat_start + (cluster / FAT_ENTRIES_PER_SECTOR);
-    if (sector != volume->fat_sector_number) {
-        int result = read_sector(volume, sector, volume->fat_sector);
-        if (result < 0) {
-            volume->fat_sector_number = 0;      // Half read: not valid
-            return result;
-        }
-        volume->fat_sector_number = sector;
+    int result = load_fat_sector(volume, cluster);
+    if (result < 0) {
+        return result;
     }
     return get_little_endian16(&volume->fat_sector[(cluster % FAT_ENTRIES_PER_SECTOR) * 2]);
 }
@@ -179,24 +205,12 @@ static int next_cluster(Fat16Volume *volume, uint16_t cluster) {
  * Lock held.
  */
 static int set_fat_entry(Fat16Volume *volume, uint16_t cluster, uint16_t value) {
-    for (uint8_t copy = 0; copy < volume->fat_count; copy++) {
-        uint32_t sector = volume->fat_start + ((uint32_t)copy * volume->sectors_per_fat) +
-                          (cluster / FAT_ENTRIES_PER_SECTOR);
-        if (sector != volume->fat_sector_number) {
-            int result = read_sector(volume, sector, volume->fat_sector);
-            if (result < 0) {
-                volume->fat_sector_number = 0;      // Half read: not valid
-                return result;
-            }
-            volume->fat_sector_number = sector;
-        }
-        put_little_endian16(&volume->fat_sector[(cluster % FAT_ENTRIES_PER_SECTOR) * 2], value);
-        int result = write_sector(volume, sector, volume->fat_sector);
-        if (result < 0) {
-            return result;
-        }
+    int result = load_fat_sector(volume, cluster);
+    if (result < 0) {
+        return result;
     }
-    return 0;
+    put_little_endian16(&volume->fat_sector[(cluster % FAT_ENTRIES_PER_SECTOR) * 2], value);
+    return write_fat_sector(volume);
 }
 
 /*
@@ -550,22 +564,32 @@ static int find_entry(Fat16File *directory, const char *name, uint8_t *raw,
 }
 
 /*
- * Free cluster and the rest of the chain after it. Returns 0, or a
- * negative error code. Lock held.
+ * Free cluster and the rest of the chain after it. The entries in one
+ * FAT sector are all freed before it is written, once: a chain mostly
+ * runs through a sector, 256 entries, before it goes on to the next.
+ * Returns 0, or a negative error code. Lock held.
  */
 static int free_chain(Fat16Volume *volume, uint16_t cluster) {
+    bool is_changed = false;    // fat_sector has freed entries that are not written yet
     while (is_valid_cluster(volume, cluster)) {
+        uint32_t sector = volume->fat_start + (cluster / FAT_ENTRIES_PER_SECTOR);
+        if (is_changed && (sector != volume->fat_sector_number)) {
+            // On to another sector: write this one before it is replaced
+            int result = write_fat_sector(volume);
+            if (result < 0) {
+                return result;
+            }
+            is_changed = false;
+        }
         int next = next_cluster(volume, cluster);
         if (next < 0) {
             return next;
         }
-        int result = set_fat_entry(volume, cluster, FREE_CLUSTER);
-        if (result < 0) {
-            return result;
-        }
+        put_little_endian16(&volume->fat_sector[(cluster % FAT_ENTRIES_PER_SECTOR) * 2], FREE_CLUSTER);
+        is_changed = true;
         cluster = (next >= END_OF_CHAIN) ? 0 : (uint16_t)next;
     }
-    return 0;
+    return is_changed ? write_fat_sector(volume) : 0;
 }
 
 static int fat16_lookup(File *directory, const char *name, File **result) {
