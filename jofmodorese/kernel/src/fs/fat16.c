@@ -16,7 +16,7 @@
 #define END_OF_CHAIN            0xFFF8      // FAT entries from here up mark the last cluster of a chain
 #define END_OF_CHAIN_MARK       0xFFFF      // What is written for the last cluster
 #define FREE_CLUSTER            0x0000      // The FAT entry of an unused cluster
-#define FAT_ENTRIES_PER_SECTOR  256         // Two bytes each
+#define FAT_ENTRIES_PER_SECTOR  256U        // Two bytes each. Unsigned: / and % become a shift and a mask
 #define MIN_CLUSTERS            4085        // Fewer is FAT12
 #define MAX_CLUSTERS            65524       // More is FAT32
 #define NO_SECTOR               0xFFFFFFFF  // sector_number when the buffer holds nothing valid
@@ -659,7 +659,7 @@ static int finish_writing(Fat16File *fat_file) {
         gmtime_r(&now, &date);
         if (date.tm_year >= 80) {   // FAT dates start in 1980
             put_little_endian16(&entry[ENTRY_TIME],
-                                (date.tm_hour << 11) | (date.tm_min << 5) | (date.tm_sec / 2));
+                                (date.tm_hour << 11) | (date.tm_min << 5) | (date.tm_sec / 2U));
             put_little_endian16(&entry[ENTRY_DATE],
                                 ((date.tm_year - 80) << 9) | ((date.tm_mon + 1) << 5) | date.tm_mday);
         }
