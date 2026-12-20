@@ -6,6 +6,7 @@
 #include "../clock.h"
 
 // FAT16, reading, and writing existing files: they grow and shrink as needed.
+// Files can be removed.
 // Everything on disk is little endian, and 16- and 32-bit
 // fields may be at odd addresses, which the 68000 cannot read in one go:
 // fields are put together from bytes.
@@ -518,33 +519,64 @@ static int fat16_read_directory(File *file, DirectoryEntry *entry) {
     return result;
 }
 
-static int fat16_lookup(File *directory, const char *name, File **result) {
-    Fat16File *fat_directory = (Fat16File *)directory;
-    Fat16Volume *volume = fat_directory->volume;
-    uint8_t raw[DIRECTORY_ENTRY_SIZE];
+/*
+ * Find name in directory: its 8.3 entry into raw, and where that entry
+ * is on the card into *entry_sector and *entry_offset. The position of
+ * directory is left as it was. Returns 1, 0 if it is not there, or a
+ * negative error code. Lock held.
+ */
+static int find_entry(Fat16File *directory, const char *name, uint8_t *raw,
+                      uint32_t *entry_sector, uint16_t *entry_offset) {
     char long_name[FILE_NAME_SIZE];
     char short_name[FILE_NAME_SIZE];
     int found;
 
-    // Search from the start, and leave the position as it was
-    mutex_lock(&volume->lock);
-    uint32_t position = directory->position;
-    directory->position = 0;
-    while ((found = next_entry(fat_directory, raw, long_name)) == 1) {
+    uint32_t position = directory->file.position;
+    directory->file.position = 0;
+    while ((found = next_entry(directory, raw, long_name)) == 1) {
         get_entry_name(raw, short_name);
         if (names_equal(long_name, name) || names_equal(short_name, name)) {
             break;              // Either name will do, as in Windows
         }
     }
-    // Where the entry is, for writing it back: next_entry has just read it
+    // Where the entry is: next_entry has just read it
+    if (found == 1) {
+        directory->file.position -= DIRECTORY_ENTRY_SIZE;
+        *entry_offset = directory->file.position & (SECTOR_SIZE - 1);
+        found = locate(directory, entry_sector);    // 1: found, the sector is set
+    }
+    directory->file.position = position;
+    return found;
+}
+
+/*
+ * Free cluster and the rest of the chain after it. Returns 0, or a
+ * negative error code. Lock held.
+ */
+static int free_chain(Fat16Volume *volume, uint16_t cluster) {
+    while (is_valid_cluster(volume, cluster)) {
+        int next = next_cluster(volume, cluster);
+        if (next < 0) {
+            return next;
+        }
+        int result = set_fat_entry(volume, cluster, FREE_CLUSTER);
+        if (result < 0) {
+            return result;
+        }
+        cluster = (next >= END_OF_CHAIN) ? 0 : (uint16_t)next;
+    }
+    return 0;
+}
+
+static int fat16_lookup(File *directory, const char *name, File **result) {
+    Fat16File *fat_directory = (Fat16File *)directory;
+    Fat16Volume *volume = fat_directory->volume;
+    uint8_t raw[DIRECTORY_ENTRY_SIZE];
     uint32_t entry_sector = 0;
     uint16_t entry_offset = 0;
-    if (found == 1) {
-        directory->position -= DIRECTORY_ENTRY_SIZE;
-        entry_offset = directory->position & (SECTOR_SIZE - 1);
-        found = locate(fat_directory, &entry_sector);   // 1: found, the sector is set
-    }
-    directory->position = position;
+
+    mutex_lock(&volume->lock);
+    int found = find_entry(fat_directory, name, raw, &entry_sector, &entry_offset);
     mutex_unlock(&volume->lock);
     if (found <= 0) {
         return (found < 0) ? found : -ENOENT;
@@ -697,14 +729,8 @@ static int finish_writing(Fat16File *fat_file) {
     } else if (is_valid_cluster(volume, cluster)) {
         result = set_fat_entry(volume, previous, END_OF_CHAIN_MARK);
     }
-    // Free the rest of the old chain
-    while ((result == 0) && is_valid_cluster(volume, cluster)) {
-        int next = next_cluster(volume, cluster);
-        if (next < 0) {
-            return next;
-        }
-        result = set_fat_entry(volume, cluster, FREE_CLUSTER);
-        cluster = (next >= END_OF_CHAIN) ? 0 : (uint16_t)next;
+    if (result == 0) {
+        result = free_chain(volume, cluster);   // The rest of the old chain
     }
     if (result < 0) {
         return result;
@@ -744,6 +770,40 @@ static int fat16_close(File *file) {
     return result;
 }
 
+/*
+ * Remove name from directory: mark its 8.3 entry as deleted, then free
+ * its clusters. In that order, so a crash in between only leaves
+ * clusters fsck can free, never an entry pointing at free ones. Its
+ * long name parts are left as they are: a later step. Directories are
+ * not removed here (rmdir is a later step either).
+ */
+static int fat16_unlink(File *directory, const char *name) {
+    Fat16File *fat_directory = (Fat16File *)directory;
+    Fat16Volume *volume = fat_directory->volume;
+    uint8_t raw[DIRECTORY_ENTRY_SIZE];
+    uint32_t entry_sector = 0;
+    uint16_t entry_offset = 0;
+
+    mutex_lock(&volume->lock);
+    int result = find_entry(fat_directory, name, raw, &entry_sector, &entry_offset);
+    if (result == 0) {
+        result = -ENOENT;
+    } else if ((result == 1) && is_directory_entry(raw)) {
+        result = -EISDIR;
+    } else if (result == 1) {
+        result = load_sector(volume, entry_sector);
+        if (result == 0) {
+            volume->sector[entry_offset] = ENTRY_DELETED;
+            result = write_sector(volume, entry_sector, volume->sector);
+        }
+        if (result == 0) {
+            result = free_chain(volume, get_little_endian16(&raw[ENTRY_CLUSTER]));
+        }
+    }
+    mutex_unlock(&volume->lock);
+    return result;
+}
+
 static const FileOps fat16_file_ops = {
     .read = fat16_read,
     .write = fat16_write,
@@ -751,6 +811,7 @@ static const FileOps fat16_file_ops = {
     .seek = fat16_seek,
     .read_directory = fat16_read_directory,
     .lookup = fat16_lookup,
+    .unlink = fat16_unlink,
     .close = fat16_close
 };
 

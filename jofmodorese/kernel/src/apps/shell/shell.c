@@ -38,6 +38,7 @@ static const Command commands[] = {
     { "read",    command_read },
     { "ls",      command_ls },
     { "cat",     command_cat },
+    { "rm",      command_rm },
     { "cd",      command_cd },
     { "pwd",     command_pwd },
     { "kill",    command_kill },

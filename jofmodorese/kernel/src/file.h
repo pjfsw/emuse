@@ -28,6 +28,9 @@ typedef struct {
     int  (*read_directory)(struct File *file, DirectoryEntry *entry);
     // Find name (one path component) in directory, open it as *result. Returns 0 or -ENOENT
     int  (*lookup)(struct File *directory, const char *name, struct File **result);
+    // Remove the file name (one path component) from directory, and free its contents.
+    // Returns 0, -ENOENT, -EISDIR for a directory, or another negative error code
+    int  (*unlink)(struct File *directory, const char *name);
     // Finish writes and free the file. Returns 0, or an error from finishing (-EIO).
     // NULL: it is never freed (the console's File, shared by its tasks)
     int  (*close)(struct File *file);

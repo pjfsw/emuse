@@ -29,6 +29,7 @@
 #define SYS_UPTIME  19
 #define SYS_TIME    20
 #define SYS_SET_TIME 21
+#define SYS_UNLINK  22
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -151,5 +152,9 @@ INLINE_ASM("\ttrap\t#0");
 // bytes, PATH_SIZE from path.h is enough). Returns its length, or
 // -ERANGE if buffer is too small.
 #define sysgetcurrentdirectory(buffer, size) syscall3(SYS_GET_CURRENT_DIRECTORY,(int)(buffer),(void *)0,(size))
+
+// Remove the file at path. Returns 0, or a negative error code:
+// -ENOENT, -EISDIR for a directory, -EROFS... Do not remove open files.
+#define sysunlink(path) syscall1(SYS_UNLINK,(int)(path))
 
 #endif

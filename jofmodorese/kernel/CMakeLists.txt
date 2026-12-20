@@ -51,6 +51,7 @@ set(C_SOURCES
     src/apps/shell/kill.c
     src/apps/shell/date.c
     src/apps/shell/uptime.c
+    src/apps/shell/rm.c
     ../libc/src/string.c
     ../libc/src/stdio.c
     ../libc/src/unistd.c

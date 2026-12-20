@@ -48,6 +48,15 @@ int file_path_normalize(const char *path, char *result);
 int file_open(const char *path, File **file);
 
 /*
+ * The SYS_UNLINK system call: remove the file at path. Returns 0,
+ * -EISDIR for a directory, -EROFS if its file system can not remove
+ * files, or an error from file_open (-ENOENT, -ENOTDIR, ...). A file
+ * that is still open goes on using clusters that are free now: do not
+ * remove open files (there is no guard against it yet).
+ */
+int k_unlink(REG("d1") const char *path);
+
+/*
  * The SYS_CHANGE_DIRECTORY system call: make path the current
  * directory of the task. Tasks it starts begin there too. Returns 0,
  * -ENOTDIR, or an error from file_open.

@@ -224,6 +224,49 @@ int file_open(const char *path, File **file) {
     return 0;
 }
 
+int k_unlink(REG("d1") const char *path) {
+    if (path == NULL) {
+        return -EINVAL;
+    }
+    char normalized[PATH_SIZE];
+    int result = file_path_normalize(path, normalized);
+    if (result < 0) {
+        return result;
+    }
+    // Split it at the last '/', or after the ':': the directory, and the name in it
+    char *name = normalized;
+    for (char *c = normalized; *c != '\0'; c++) {
+        if ((*c == '/') || (*c == ':')) {
+            name = c + 1;
+        }
+    }
+    if (*name == '\0') {
+        return -EISDIR;         // "SD0:", the root
+    }
+    char name_copy[FILE_NAME_SIZE];
+    kstrlcpy(name_copy, name, FILE_NAME_SIZE);  // Fits: file_path_normalize checked the length
+    if (name[-1] == '/') {
+        name[-1] = '\0';        // "SD0:DIR/FILE" -> "SD0:DIR"
+    } else {
+        *name = '\0';           // "SD0:FILE" -> "SD0:"
+    }
+
+    File *directory;
+    result = file_open(normalized, &directory);
+    if (result < 0) {
+        return result;
+    }
+    if (!directory->is_directory) {
+        result = -ENOTDIR;
+    } else if (directory->ops->unlink == NULL) {
+        result = -EROFS;
+    } else {
+        result = directory->ops->unlink(directory, name_copy);
+    }
+    directory->ops->close(directory);
+    return result;
+}
+
 int k_change_directory(REG("d1") const char *path) {
     if (path == NULL) {
         return -EINVAL;
