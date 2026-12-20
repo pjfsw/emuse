@@ -5,7 +5,7 @@
 #include <time.h>               // timegm and gmtime_r, from the libc
 #include "../clock.h"
 
-// FAT16, reading and (for now) writing within a file's existing clusters.
+// FAT16, reading, and writing existing files: they grow and shrink as needed.
 // Everything on disk is little endian, and 16- and 32-bit
 // fields may be at odd addresses, which the 68000 cannot read in one go:
 // fields are put together from bytes.
@@ -71,6 +71,7 @@ typedef struct {
     uint32_t root_size;         // Size of the root directory area in bytes
     uint32_t data_start;        // First sector of cluster 2
     uint32_t cluster_count;
+    uint16_t next_free;         // Where the search for a free cluster starts: after the last one handed out
     uint8_t  sectors_per_cluster;
     uint8_t  cluster_shift;     // log2 of the cluster size in bytes
     uint32_t fat_sector_number; // The FAT sector in fat_sector, 0 if none (sector 0 is never in the FAT)
@@ -195,6 +196,40 @@ static int set_fat_entry(Fat16Volume *volume, uint16_t cluster, uint16_t value) 
         }
     }
     return 0;
+}
+
+/*
+ * A free cluster, already marked as the end of a chain in every FAT
+ * copy, or -ENOSPC if the volume is full (or another negative error
+ * code). The search starts where the last one ended, and goes around
+ * the FAT once at most. Lock held.
+ */
+static int allocate_cluster(Fat16Volume *volume) {
+    uint32_t end = volume->cluster_count + FIRST_CLUSTER;
+    uint32_t cluster = volume->next_free;
+    if ((cluster < FIRST_CLUSTER) || (cluster >= end)) {
+        cluster = FIRST_CLUSTER;
+    }
+    for (uint32_t checked = 0; checked < volume->cluster_count; checked++) {
+        int entry = next_cluster(volume, (uint16_t)cluster);    // Its FAT entry
+        if (entry < 0) {
+            return entry;
+        }
+        if (entry == FREE_CLUSTER) {
+            // Marked before it is used: a cluster is never handed out twice
+            int result = set_fat_entry(volume, (uint16_t)cluster, END_OF_CHAIN_MARK);
+            if (result < 0) {
+                return result;
+            }
+            volume->next_free = (uint16_t)(cluster + 1);
+            return (int)cluster;
+        }
+        cluster++;
+        if (cluster == end) {
+            cluster = FIRST_CLUSTER;    // Around to the start
+        }
+    }
+    return -ENOSPC;
 }
 
 /*
@@ -537,10 +572,37 @@ static int fat16_seek(File *file, uint32_t position) {
 }
 
 /*
- * Write up to length bytes at the position, along the clusters the file
- * already has: a write past the end of its chain stops there, with
- * -ENOSPC if nothing could be written. Making a file longer than its
- * clusters, and creating files, are for later steps.
+ * Give fat_file one more cluster, after locate has found the end of its
+ * chain: current_cluster is then its last cluster (or it has none at
+ * all). The new cluster is marked first and linked after, so a crash in
+ * between only leaves a cluster fsck can free. Returns 0, or -ENOSPC or
+ * another negative error code. Lock held.
+ */
+static int extend_chain(Fat16File *fat_file) {
+    Fat16Volume *volume = fat_file->volume;
+    int cluster = allocate_cluster(volume);
+    if (cluster < 0) {
+        return cluster;
+    }
+    if (fat_file->start_cluster == 0) {
+        fat_file->start_cluster = (uint16_t)cluster;    // Its first: close writes it into the entry
+        fat_file->current_index = 0;
+    } else {
+        int result = set_fat_entry(volume, fat_file->current_cluster, (uint16_t)cluster);
+        if (result < 0) {
+            return result;
+        }
+        fat_file->current_index++;
+    }
+    fat_file->current_cluster = (uint16_t)cluster;
+    return 0;
+}
+
+/*
+ * Write up to length bytes at the position. Past the end of the file's
+ * clusters it gets new ones. Returns the number written, fewer (or
+ * -ENOSPC if none) when the volume is full. Creating files is a later
+ * step.
  */
 static int fat16_write(File *file, const void *buffer, uint32_t length) {
     Fat16File *fat_file = (Fat16File *)file;
@@ -552,10 +614,13 @@ static int fat16_write(File *file, const void *buffer, uint32_t length) {
     while (done < length) {
         uint32_t sector;
         result = locate(fat_file, &sector);
-        if (result <= 0) {
+        if (result == 0) {
+            result = extend_chain(fat_file);    // Past the end of its clusters: one more
             if (result == 0) {
-                result = -ENOSPC;       // Past the file's clusters: a new one is not allocated yet
+                continue;       // locate finds the sector in the new cluster
             }
+        }
+        if (result < 0) {
             break;
         }
         uint32_t offset = file->position & (SECTOR_SIZE - 1);
@@ -774,6 +839,7 @@ int fat16_mount(BlockDevice *device, FileSystem **file_system) {
     volume->lock = unlocked_mutex;
     volume->fat_sector_number = 0;
     volume->sector_number = NO_SECTOR;
+    volume->next_free = FIRST_CLUSTER;
 
     int result = read_sector(volume, 0, volume->sector);
     if ((result == 0) && !is_valid_fat16(volume->sector)) {

@@ -9,7 +9,7 @@
 // legacy build can not see errors.h, so they are named here
 #define DOS_ERROR_NOT_SUPPORTED (-1)    // The legacy build (BIOS) can not write files
 #define DOS_ERROR_NOT_FOUND     (-2)    // No such file: -ENOENT
-#define DOS_ERROR_NO_SPACE      (-28)   // The file can not grow that much (yet): -ENOSPC
+#define DOS_ERROR_NO_SPACE      (-28)   // The disk is full: -ENOSPC
 
 typedef struct {
     void *fsPtr;

@@ -29,6 +29,7 @@ build/sdcard_tests                      SD0:/test
 
 # Files kept in the repository
 sdcard/resources/sd1                    SD1:/
+sdcard/resources/sd2                    SD2:/   # The small, nearly full partition: for "disk full"
 
 # Your own files, not in the repository (sdcard/local is ignored by git)
 sdcard/local/sd0                        SD0:/

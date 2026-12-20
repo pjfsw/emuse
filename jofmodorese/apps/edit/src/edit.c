@@ -299,7 +299,7 @@ static void showStatus(Data *data, const char *text) {
 /*
  * Write all lines to the file, a newline after each, through fileBuf so
  * the card gets whole sectors. Returns the number of bytes written, or
- * a negative error code (DOS_ERROR_NO_SPACE: the file can not grow that much yet)
+ * a negative error code (DOS_ERROR_NO_SPACE: the disk is full)
  */
 static int32_t saveFile(Data *data) {
     DosCtx ctx;
@@ -377,7 +377,7 @@ static void save(Data *data) {
     } else if (result == DOS_ERROR_NOT_FOUND) {
         showStatus(data, "Save failed: file not found (new files come later)");
     } else if (result == DOS_ERROR_NO_SPACE) {
-        showStatus(data, "Save failed: too big for the file's space (for now)");
+        showStatus(data, "Save failed: disk full");
     } else {
         showStatus(data, "Save failed");
     }

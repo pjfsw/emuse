@@ -22,7 +22,7 @@
 #define EISDIR  21      // Is a directory
 #define EINVAL  22      // Invalid argument
 #define EMFILE  24      // Too many open files in the task
-#define ENOSPC  28      // No space: for now, a file can not grow past its clusters
+#define ENOSPC  28      // No space left on the device
 #define ESPIPE  29      // Cannot seek: the console
 #define EROFS   30      // The file can not be written (a read-only file system)
 #define ERANGE  34      // Result does not fit in the buffer
