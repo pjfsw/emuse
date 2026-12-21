@@ -95,6 +95,14 @@ typedef struct {
     bool     is_modified;       // Written to: close frees what it no longer uses and updates the entry
 } Fat16File;
 
+// Where a directory entry was found
+typedef struct {
+    uint32_t sector;            // The sector its 8.3 entry is in...
+    uint16_t offset;            // ...and where in the sector
+    uint32_t position;          // The position of the 8.3 entry in the directory
+    uint32_t first_position;    // The position of its first long name part, or position if it has none
+} EntryPlace;
+
 static const FileOps fat16_file_ops;
 
 static uint16_t get_little_endian16(const uint8_t *bytes) {
@@ -363,13 +371,18 @@ static int long_name_part_length(const uint8_t *part) {
  * deleted ones, the volume label and long name parts. The long name
  * that belongs to it goes into long_name, or "" if it has none that
  * fits in FILE_NAME_SIZE, is all ASCII and matches its checksum.
+ * Where its first long name part is goes into *first_position, even if
+ * the name does not fit or is not ASCII, or where the entry itself is
+ * if it has no parts: everything from there to the entry belongs to it.
  * Returns 1, 0 at the end of the directory, or a negative error code.
  * Lock held.
  */
-static int next_entry(Fat16File *directory, uint8_t *entry, char *long_name) {
+static int next_entry(Fat16File *directory, uint8_t *entry, char *long_name, uint32_t *first_position) {
     int next_part = -1;         // The part expected next, counting down to 0 when all have come. -1: none
     int length = 0;
     uint8_t checksum = 0;
+    uint32_t first = 0;         // Where the first part is
+    bool is_usable = false;     // The long name fits in FILE_NAME_SIZE and is ASCII, so far
     while (true) {
         int result = read_data(directory, entry, DIRECTORY_ENTRY_SIZE);
         if (result < DIRECTORY_ENTRY_SIZE) {
@@ -390,30 +403,27 @@ static int next_entry(Fat16File *directory, uint8_t *entry, char *long_name) {
                 // The last part comes first, and gives the length of the whole name
                 next_part = sequence;
                 checksum = entry[LONG_NAME_CHECKSUM];
+                first = directory->file.position - DIRECTORY_ENTRY_SIZE;
                 length = ((sequence - 1) * LONG_NAME_PART_LENGTH) + long_name_part_length(entry);
-                if ((sequence == 0) || (length >= FILE_NAME_SIZE)) {
-                    next_part = -1;     // Too long: the 8.3 name is used
-                }
+                is_usable = (length < FILE_NAME_SIZE);  // Too long: the 8.3 name is shown
             }
             if ((next_part <= 0) || (sequence != next_part) || (entry[LONG_NAME_CHECKSUM] != checksum)) {
                 next_part = -1;         // A part missing or out of order
                 continue;
             }
-            for (int i = 0; i < LONG_NAME_PART_LENGTH; i++) {
+            for (int i = 0; is_usable && (i < LONG_NAME_PART_LENGTH); i++) {
                 int index = ((sequence - 1) * LONG_NAME_PART_LENGTH) + i;
                 if (index >= length) {
                     break;
                 }
                 uint16_t character = get_little_endian16(&entry[long_name_offsets[i]]);
                 if ((character < ' ') || (character > '~')) {
-                    next_part = -1;     // Not ASCII: the 8.3 name is used
+                    is_usable = false;  // Not ASCII: the 8.3 name is shown
                     break;
                 }
                 long_name[index] = (char)character;
             }
-            if (next_part != -1) {
-                next_part = sequence - 1;
-            }
+            next_part = sequence - 1;
             continue;
         }
 
@@ -421,8 +431,10 @@ static int next_entry(Fat16File *directory, uint8_t *entry, char *long_name) {
             next_part = -1;
             continue;
         }
-        // An 8.3 entry: the long name is its own if all parts came, for this name
-        if ((next_part == 0) && (checksum == short_name_checksum(entry))) {
+        // An 8.3 entry: the long name parts are its own if all came, for this name
+        bool has_long_name = (next_part == 0) && (checksum == short_name_checksum(entry));
+        *first_position = has_long_name ? first : (directory->file.position - DIRECTORY_ENTRY_SIZE);
+        if (has_long_name && is_usable) {
             long_name[length] = '\0';
         } else {
             long_name[0] = '\0';
@@ -518,7 +530,8 @@ static int fat16_read_directory(File *file, DirectoryEntry *entry) {
     int result;
     mutex_lock(&fat_file->volume->lock);
     do {
-        result = next_entry(fat_file, raw, entry->name);
+        uint32_t first_position;
+        result = next_entry(fat_file, raw, entry->name, &first_position);
     } while ((result == 1) && (raw[0] == '.'));     // Skip "." and "..": the path layer handles them
     mutex_unlock(&fat_file->volume->lock);
     if (result == 1) {
@@ -534,20 +547,18 @@ static int fat16_read_directory(File *file, DirectoryEntry *entry) {
 }
 
 /*
- * Find name in directory: its 8.3 entry into raw, and where that entry
- * is on the card into *entry_sector and *entry_offset. The position of
- * directory is left as it was. Returns 1, 0 if it is not there, or a
- * negative error code. Lock held.
+ * Find name in directory: its 8.3 entry into raw, and where it is into
+ * place. The position of directory is left as it was. Returns 1, 0 if
+ * it is not there, or a negative error code. Lock held.
  */
-static int find_entry(Fat16File *directory, const char *name, uint8_t *raw,
-                      uint32_t *entry_sector, uint16_t *entry_offset) {
+static int find_entry(Fat16File *directory, const char *name, uint8_t *raw, EntryPlace *place) {
     char long_name[FILE_NAME_SIZE];
     char short_name[FILE_NAME_SIZE];
     int found;
 
     uint32_t position = directory->file.position;
     directory->file.position = 0;
-    while ((found = next_entry(directory, raw, long_name)) == 1) {
+    while ((found = next_entry(directory, raw, long_name, &place->first_position)) == 1) {
         get_entry_name(raw, short_name);
         if (names_equal(long_name, name) || names_equal(short_name, name)) {
             break;              // Either name will do, as in Windows
@@ -556,8 +567,9 @@ static int find_entry(Fat16File *directory, const char *name, uint8_t *raw,
     // Where the entry is: next_entry has just read it
     if (found == 1) {
         directory->file.position -= DIRECTORY_ENTRY_SIZE;
-        *entry_offset = directory->file.position & (SECTOR_SIZE - 1);
-        found = locate(directory, entry_sector);    // 1: found, the sector is set
+        place->position = directory->file.position;
+        place->offset = directory->file.position & (SECTOR_SIZE - 1);
+        found = locate(directory, &place->sector);  // 1: found, the sector is set
     }
     directory->file.position = position;
     return found;
@@ -596,11 +608,10 @@ static int fat16_lookup(File *directory, const char *name, File **result) {
     Fat16File *fat_directory = (Fat16File *)directory;
     Fat16Volume *volume = fat_directory->volume;
     uint8_t raw[DIRECTORY_ENTRY_SIZE];
-    uint32_t entry_sector = 0;
-    uint16_t entry_offset = 0;
+    EntryPlace place;
 
     mutex_lock(&volume->lock);
-    int found = find_entry(fat_directory, name, raw, &entry_sector, &entry_offset);
+    int found = find_entry(fat_directory, name, raw, &place);
     mutex_unlock(&volume->lock);
     if (found <= 0) {
         return (found < 0) ? found : -ENOENT;
@@ -613,8 +624,8 @@ static int fat16_lookup(File *directory, const char *name, File **result) {
     if (fat_file == NULL) {
         return -ENOMEM;
     }
-    fat_file->entry_sector = entry_sector;
-    fat_file->entry_offset = entry_offset;
+    fat_file->entry_sector = place.sector;
+    fat_file->entry_offset = place.offset;
     *result = &fat_file->file;
     return 0;
 }
@@ -795,31 +806,70 @@ static int fat16_close(File *file) {
 }
 
 /*
- * Remove name from directory: mark its 8.3 entry as deleted, then free
+ * Mark the entries of directory from place->first_position up to and
+ * including the 8.3 entry as deleted: its long name parts first, so a
+ * crash in between leaves a file without its long name, not parts
+ * without a file. Each sector is written once, when all its entries
+ * are marked. Returns 0, or a negative error code. Lock held.
+ */
+static int delete_entries(Fat16File *directory, const EntryPlace *place) {
+    Fat16Volume *volume = directory->volume;
+    uint32_t saved_position = directory->file.position;
+    bool is_changed = false;    // volume->sector has marked entries that are not written yet
+    int result = 0;
+    for (uint32_t position = place->first_position; position <= place->position;
+         position += DIRECTORY_ENTRY_SIZE) {
+        uint32_t sector;
+        directory->file.position = position;
+        result = locate(directory, &sector);
+        if (result == 0) {
+            result = -EIO;      // Not there: next_entry has just read it
+        }
+        if (result < 0) {
+            break;
+        }
+        if (is_changed && (sector != volume->sector_number)) {
+            // On to the next sector: write this one before it is replaced
+            result = write_sector(volume, volume->sector_number, volume->sector);
+            if (result < 0) {
+                break;
+            }
+            is_changed = false;
+        }
+        result = load_sector(volume, sector);
+        if (result < 0) {
+            break;
+        }
+        volume->sector[position & (SECTOR_SIZE - 1)] = ENTRY_DELETED;
+        is_changed = true;
+    }
+    if ((result >= 0) && is_changed) {
+        result = write_sector(volume, volume->sector_number, volume->sector);
+    }
+    directory->file.position = saved_position;
+    return (result < 0) ? result : 0;
+}
+
+/*
+ * Remove name from directory: mark its entries as deleted, then free
  * its clusters. In that order, so a crash in between only leaves
- * clusters fsck can free, never an entry pointing at free ones. Its
- * long name parts are left as they are: a later step. Directories are
- * not removed here (rmdir is a later step either).
+ * clusters fsck can free, never an entry pointing at free ones.
+ * Directories are not removed here (rmdir is a later step).
  */
 static int fat16_unlink(File *directory, const char *name) {
     Fat16File *fat_directory = (Fat16File *)directory;
     Fat16Volume *volume = fat_directory->volume;
     uint8_t raw[DIRECTORY_ENTRY_SIZE];
-    uint32_t entry_sector = 0;
-    uint16_t entry_offset = 0;
+    EntryPlace place;
 
     mutex_lock(&volume->lock);
-    int result = find_entry(fat_directory, name, raw, &entry_sector, &entry_offset);
+    int result = find_entry(fat_directory, name, raw, &place);
     if (result == 0) {
         result = -ENOENT;
     } else if ((result == 1) && is_directory_entry(raw)) {
         result = -EISDIR;
     } else if (result == 1) {
-        result = load_sector(volume, entry_sector);
-        if (result == 0) {
-            volume->sector[entry_offset] = ENTRY_DELETED;
-            result = write_sector(volume, entry_sector, volume->sector);
-        }
+        result = delete_entries(fat_directory, &place);
         if (result == 0) {
             result = free_chain(volume, get_little_endian16(&raw[ENTRY_CLUSTER]));
         }
