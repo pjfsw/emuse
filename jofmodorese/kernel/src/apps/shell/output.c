@@ -45,6 +45,7 @@ static const struct {
     { ENOEXEC, "not a program" },
     { E2BIG, "argument list too long" },
     { ENOMEM, "out of memory" },
+    { EEXIST, "already exists" },
     { ENOTDIR, "not a directory" },
     { EISDIR, "is a directory" },
     { EINVAL, "invalid argument" },

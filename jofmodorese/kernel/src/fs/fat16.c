@@ -6,8 +6,8 @@
 #include "../clock.h"
 #include "../kstring.h"
 
-// FAT16: reading and writing files, which grow and shrink as needed, and
-// creating and removing them, with long names.
+// FAT16: reading and writing files, which grow and shrink as needed,
+// creating and removing them, and creating directories, with long names.
 // Everything on disk is little endian, and 16- and 32-bit
 // fields may be at odd addresses, which the 68000 cannot read in one go:
 // fields are put together from bytes.
@@ -1145,6 +1145,29 @@ static int make_unique_alias(Fat16File *directory, uint8_t *entry) {
     return 0;
 }
 
+/* The first sector of cluster */
+static uint32_t cluster_first_sector(Fat16Volume *volume, uint16_t cluster) {
+    return volume->data_start + ((uint32_t)(cluster - FIRST_CLUSTER) << (volume->cluster_shift - SECTOR_SHIFT));
+}
+
+/*
+ * Fill cluster with zeros, for a directory: it ends at the first entry
+ * that starts with a zero. Leaves the last sector of it in
+ * volume->sector. Returns 0, or a negative error code. Lock held.
+ */
+static int clear_cluster(Fat16Volume *volume, uint16_t cluster) {
+    for (uint32_t i = 0; i < SECTOR_SIZE; i++) {
+        volume->sector[i] = 0;
+    }
+    uint32_t first_sector = cluster_first_sector(volume, cluster);
+    int result = 0;
+    for (uint32_t i = 0; (result == 0) && (i < volume->sectors_per_cluster); i++) {
+        result = write_sector(volume, first_sector + i, volume->sector);
+    }
+    volume->sector_number = (result == 0) ? (first_sector + volume->sectors_per_cluster - 1) : NO_SECTOR;
+    return result;
+}
+
 /*
  * Give directory one more cluster, after read_data has found the end of
  * its chain (current_cluster is its last cluster). The cluster is
@@ -1163,16 +1186,7 @@ static int grow_directory(Fat16File *directory) {
     if (cluster < 0) {
         return cluster;
     }
-    for (uint32_t i = 0; i < SECTOR_SIZE; i++) {
-        volume->sector[i] = 0;
-    }
-    uint32_t first_sector = volume->data_start +
-                            ((uint32_t)(cluster - FIRST_CLUSTER) << (volume->cluster_shift - SECTOR_SHIFT));
-    int result = 0;
-    for (uint32_t i = 0; (result == 0) && (i < volume->sectors_per_cluster); i++) {
-        result = write_sector(volume, first_sector + i, volume->sector);
-    }
-    volume->sector_number = (result == 0) ? (first_sector + volume->sectors_per_cluster - 1) : NO_SECTOR;
+    int result = clear_cluster(volume, (uint16_t)cluster);
     if (result == 0) {
         result = set_fat_entry(volume, directory->current_cluster, (uint16_t)cluster);
     }
@@ -1294,31 +1308,20 @@ static int write_entries(Fat16File *directory, uint32_t first_position, const ch
 }
 
 /*
- * Create name in directory as an empty file, and open it. A name that
- * fits 8.3 gets one entry (with the case flags for "readme.txt"), any
- * other a long name and an alias. The caller has checked that no entry
- * has name as either name.
+ * Fill entry (32 bytes) as a new, empty entry with attributes, and the
+ * time now as its created, changed and accessed time: or 1980-01-01 if
+ * the clock is not set, an obviously wrong date rather than none. The
+ * name is left to add_entry.
  */
-static int fat16_create(File *directory, const char *name, File **result) {
-    Fat16File *fat_directory = (Fat16File *)directory;
-    Fat16Volume *volume = fat_directory->volume;
-    if (!is_valid_long_name(name)) {
-        return -EINVAL;
-    }
-    uint8_t entry[DIRECTORY_ENTRY_SIZE];
+static void make_new_entry(uint8_t *entry, uint8_t attributes) {
     for (int i = 0; i < DIRECTORY_ENTRY_SIZE; i++) {
-        entry[i] = 0;           // Also cluster 0 and size 0: empty
+        entry[i] = 0;           // Also cluster 0 and size 0
     }
-    int kind = make_short_name(name, entry);
-    int parts = 0;
-    if (kind != SHORT_NAME_EXACT) {
-        parts = (int)((kstrlen(name) + LONG_NAME_PART_LENGTH - 1) / LONG_NAME_PART_LENGTH);
-    }
-    entry[ENTRY_ATTRIBUTES] = ATTRIBUTE_ARCHIVE;
+    entry[ENTRY_ATTRIBUTES] = attributes;
     uint16_t fat_date;
     uint16_t fat_time;
     if (!get_fat_time(&fat_date, &fat_time)) {
-        fat_date = EARLIEST_DATE;   // A date that is obviously wrong, rather than none
+        fat_date = EARLIEST_DATE;
         fat_time = 0;
     }
     put_little_endian16(&entry[ENTRY_CREATED_TIME], fat_time);
@@ -1326,21 +1329,50 @@ static int fat16_create(File *directory, const char *name, File **result) {
     put_little_endian16(&entry[ENTRY_ACCESSED_DATE], fat_date);
     put_little_endian16(&entry[ENTRY_TIME], fat_time);
     put_little_endian16(&entry[ENTRY_DATE], fat_date);
+}
 
+/*
+ * Add entry, made by make_new_entry, to directory as name, a valid long
+ * name: a name that fits 8.3 gets one entry (with the case flags for
+ * "readme.txt"), any other a long name and an alias. The caller has
+ * checked that no entry has name as either name. Where the 8.3 entry
+ * went goes into *sector and *offset. Returns 0, -ENOSPC, or another
+ * negative error code. Lock held.
+ */
+static int add_entry(Fat16File *directory, const char *name, uint8_t *entry,
+                     uint32_t *sector, uint16_t *offset) {
+    int kind = make_short_name(name, entry);
+    int parts = 0;
+    if (kind != SHORT_NAME_EXACT) {
+        parts = (int)((kstrlen(name) + LONG_NAME_PART_LENGTH - 1) / LONG_NAME_PART_LENGTH);
+    }
+    int result = 0;
+    if (kind == SHORT_NAME_LOSSY) {
+        result = make_unique_alias(directory, entry);
+    }
     uint32_t first_position = 0;
+    if (result == 0) {
+        result = find_free_entries(directory, (uint32_t)parts + 1, &first_position);
+    }
+    if (result == 0) {
+        result = write_entries(directory, first_position, name, parts, entry, sector, offset);
+    }
+    return result;
+}
+
+/* Create name in directory as an empty file, and open it */
+static int fat16_create(File *directory, const char *name, File **result) {
+    Fat16File *fat_directory = (Fat16File *)directory;
+    Fat16Volume *volume = fat_directory->volume;
+    if (!is_valid_long_name(name)) {
+        return -EINVAL;
+    }
+    uint8_t entry[DIRECTORY_ENTRY_SIZE];
+    make_new_entry(entry, ATTRIBUTE_ARCHIVE);
     uint32_t entry_sector = 0;
     uint16_t entry_offset = 0;
-    int status = 0;
     mutex_lock(&volume->lock);
-    if (kind == SHORT_NAME_LOSSY) {
-        status = make_unique_alias(fat_directory, entry);
-    }
-    if (status == 0) {
-        status = find_free_entries(fat_directory, (uint32_t)parts + 1, &first_position);
-    }
-    if (status == 0) {
-        status = write_entries(fat_directory, first_position, name, parts, entry, &entry_sector, &entry_offset);
-    }
+    int status = add_entry(fat_directory, name, entry, &entry_sector, &entry_offset);
     mutex_unlock(&volume->lock);
     if (status < 0) {
         return status;
@@ -1356,6 +1388,74 @@ static int fat16_create(File *directory, const char *name, File **result) {
     return 0;
 }
 
+/*
+ * Write the "." and ".." entries into the first sector of cluster, the
+ * new directory's, which clear_cluster has filled with zeros. They are
+ * copies of entry, the new directory's own entry, with the names and
+ * clusters changed: "." is the directory itself, ".." the one it is in,
+ * 0 for the root. Returns 0, or a negative error code. Lock held.
+ */
+static int write_dot_entries(Fat16File *parent, uint16_t cluster, const uint8_t *entry) {
+    Fat16Volume *volume = parent->volume;
+    uint32_t sector = cluster_first_sector(volume, cluster);
+    int result = load_sector(volume, sector);
+    if (result < 0) {
+        return result;
+    }
+    uint8_t *dot = &volume->sector[0];
+    uint8_t *dot_dot = &volume->sector[DIRECTORY_ENTRY_SIZE];
+    for (int i = 0; i < DIRECTORY_ENTRY_SIZE; i++) {
+        dot[i] = entry[i];
+        dot_dot[i] = entry[i];
+    }
+    for (int i = 0; i < ENTRY_FULL_NAME_LENGTH; i++) {
+        dot[i] = ' ';
+        dot_dot[i] = ' ';
+    }
+    dot[0] = '.';
+    dot_dot[0] = '.';
+    dot_dot[1] = '.';
+    put_little_endian16(&dot[ENTRY_CLUSTER], cluster);
+    put_little_endian16(&dot_dot[ENTRY_CLUSTER], parent->start_cluster);
+    return write_sector(volume, sector, volume->sector);
+}
+
+/*
+ * Create name in directory as an empty directory. Its cluster is made
+ * first, with "." and "..", and the entry pointing to it added last: a
+ * crash in between leaves a cluster fsck can free, never an entry
+ * pointing to a cluster that is not a directory yet.
+ */
+static int fat16_make_directory(File *directory, const char *name) {
+    Fat16File *fat_directory = (Fat16File *)directory;
+    Fat16Volume *volume = fat_directory->volume;
+    if (!is_valid_long_name(name)) {
+        return -EINVAL;
+    }
+    uint8_t entry[DIRECTORY_ENTRY_SIZE];
+    make_new_entry(entry, ATTRIBUTE_DIRECTORY);
+    uint32_t entry_sector = 0;
+    uint16_t entry_offset = 0;
+    mutex_lock(&volume->lock);
+    int result = allocate_cluster(volume);
+    if (result >= 0) {
+        uint16_t cluster = (uint16_t)result;
+        put_little_endian16(&entry[ENTRY_CLUSTER], cluster);
+        result = clear_cluster(volume, cluster);
+        if (result == 0) {
+            result = write_dot_entries(fat_directory, cluster, entry);
+        }
+        if (result == 0) {
+            result = add_entry(fat_directory, name, entry, &entry_sector, &entry_offset);
+        }
+        if (result < 0) {
+            free_chain(volume, cluster);    // Nothing points to it yet
+        }
+    }
+    mutex_unlock(&volume->lock);
+    return (result < 0) ? result : 0;
+}
+
 static const FileOps fat16_file_ops = {
     .read = fat16_read,
     .write = fat16_write,
@@ -1364,6 +1464,7 @@ static const FileOps fat16_file_ops = {
     .read_directory = fat16_read_directory,
     .lookup = fat16_lookup,
     .create = fat16_create,
+    .make_directory = fat16_make_directory,
     .unlink = fat16_unlink,
     .close = fat16_close
 };

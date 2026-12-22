@@ -75,6 +75,14 @@ int file_create(const char *path, File **file);
 int k_unlink(REG("d1") const char *path);
 
 /*
+ * The SYS_MAKE_DIRECTORY system call: create the directory path, empty.
+ * Returns 0, -EEXIST if a file or directory is there already, -EROFS
+ * if its file system can not create directories, an error from its
+ * make_directory (-EINVAL, -ENOSPC), or one from file_open_parent.
+ */
+int k_make_directory(REG("d1") const char *path);
+
+/*
  * The SYS_CHANGE_DIRECTORY system call: make path the current
  * directory of the task. Tasks it starts begin there too. Returns 0,
  * -ENOTDIR, or an error from file_open.

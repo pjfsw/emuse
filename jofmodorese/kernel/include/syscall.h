@@ -30,6 +30,7 @@
 #define SYS_TIME    20
 #define SYS_SET_TIME 21
 #define SYS_UNLINK  22
+#define SYS_MAKE_DIRECTORY 23
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -158,5 +159,10 @@ INLINE_ASM("\ttrap\t#0");
 // Remove the file at path. Returns 0, or a negative error code:
 // -ENOENT, -EISDIR for a directory, -EROFS... Do not remove open files.
 #define sysunlink(path) syscall1(SYS_UNLINK,(int)(path))
+
+// Create the directory path, empty. Returns 0, or a negative error code:
+// -EEXIST if something is there already, -ENOENT, -EINVAL for a name
+// the file system can not hold, -ENOSPC...
+#define sysmakedirectory(path) syscall1(SYS_MAKE_DIRECTORY,(int)(path))
 
 #endif

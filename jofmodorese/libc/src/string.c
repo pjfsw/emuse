@@ -54,6 +54,7 @@ static const struct {
     { ECHILD, "No child task" },
     { EAGAIN, "Resource temporarily unavailable" },
     { ENOMEM, "Out of memory" },
+    { EEXIST, "File exists" },
     { ENOTDIR, "Not a directory" },
     { EISDIR, "Is a directory" },
     { EINVAL, "Invalid argument" },

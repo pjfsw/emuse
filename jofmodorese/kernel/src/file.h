@@ -31,6 +31,9 @@ typedef struct {
     // Create the file name (one path component, not there yet) in directory, empty, and open
     // it as *result. Returns 0, -EINVAL for a name it can not hold, -ENOSPC, or another error
     int  (*create)(struct File *directory, const char *name, struct File **result);
+    // Create the directory name (one path component, not there yet) in directory, empty.
+    // Returns 0, -EINVAL for a name it can not hold, -ENOSPC, or another error
+    int  (*make_directory)(struct File *directory, const char *name);
     // Remove the file name (one path component) from directory, and free its contents.
     // Returns 0, -ENOENT, -EISDIR for a directory, or another negative error code
     int  (*unlink)(struct File *directory, const char *name);

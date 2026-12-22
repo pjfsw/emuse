@@ -293,6 +293,34 @@ int k_unlink(REG("d1") const char *path) {
     return result;
 }
 
+int k_make_directory(REG("d1") const char *path) {
+    if (path == NULL) {
+        return -EINVAL;
+    }
+    File *file;
+    int result = file_open(path, &file);
+    if (result == 0) {
+        file->ops->close(file);
+        return -EEXIST;
+    }
+    if (result != -ENOENT) {
+        return result;
+    }
+    File *directory;
+    char name[FILE_NAME_SIZE];
+    result = file_open_parent(path, &directory, name);
+    if (result < 0) {
+        return result;
+    }
+    if (directory->ops->make_directory == NULL) {
+        result = -EROFS;
+    } else {
+        result = directory->ops->make_directory(directory, name);
+    }
+    directory->ops->close(directory);
+    return result;
+}
+
 int k_change_directory(REG("d1") const char *path) {
     if (path == NULL) {
         return -EINVAL;
