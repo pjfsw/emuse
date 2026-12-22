@@ -37,6 +37,9 @@ typedef struct {
     // Remove the file name (one path component) from directory, and free its contents.
     // Returns 0, -ENOENT, -EISDIR for a directory, or another negative error code
     int  (*unlink)(struct File *directory, const char *name);
+    // Remove the directory name (one path component) from directory. It must be empty.
+    // Returns 0, -ENOENT, -ENOTDIR for a file, -ENOTEMPTY, or another negative error code
+    int  (*remove_directory)(struct File *directory, const char *name);
     // Finish writes and free the file. Returns 0, or an error from finishing (-EIO).
     // NULL: it is never freed (the console's File, shared by its tasks)
     int  (*close)(struct File *file);

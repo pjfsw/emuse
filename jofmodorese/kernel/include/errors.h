@@ -18,6 +18,7 @@
 #define ECHILD  10      // No such child task to wait for
 #define EAGAIN  11      // Out of resources (task slots, ...), try again later
 #define ENOMEM  12      // Out of memory
+#define EBUSY   16      // In use: the root of a volume can not be removed
 #define EEXIST  17      // The name is taken: a file or directory is there already
 #define ENOTDIR 20      // Not a directory
 #define EISDIR  21      // Is a directory
@@ -29,5 +30,6 @@
 #define ERANGE  34      // Result does not fit in the buffer
 #define ENAMETOOLONG 36 // A name in the path is too long
 #define ENOSYS  38      // No such system call
+#define ENOTEMPTY 39    // The directory is not empty
 
 #endif

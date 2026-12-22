@@ -54,6 +54,7 @@ static const struct {
     { ECHILD, "No child task" },
     { EAGAIN, "Resource temporarily unavailable" },
     { ENOMEM, "Out of memory" },
+    { EBUSY, "Device or resource busy" },
     { EEXIST, "File exists" },
     { ENOTDIR, "Not a directory" },
     { EISDIR, "Is a directory" },
@@ -65,6 +66,7 @@ static const struct {
     { ERANGE, "Result out of range" },
     { ENAMETOOLONG, "File name too long" },
     { ENOSYS, "Function not implemented" },
+    { ENOTEMPTY, "Directory not empty" },
 };
 
 char *strerror(int error) {

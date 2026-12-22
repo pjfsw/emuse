@@ -83,6 +83,15 @@ int k_unlink(REG("d1") const char *path);
 int k_make_directory(REG("d1") const char *path);
 
 /*
+ * The SYS_REMOVE_DIRECTORY system call: remove the directory path,
+ * which must be empty. Returns 0, -ENOTEMPTY, -ENOTDIR for a file,
+ * -EBUSY for the root of a volume, -EROFS if its file system can not
+ * remove directories, or an error from file_open_parent. As with
+ * k_unlink, there is no guard yet against removing one that is open.
+ */
+int k_remove_directory(REG("d1") const char *path);
+
+/*
  * The SYS_CHANGE_DIRECTORY system call: make path the current
  * directory of the task. Tasks it starts begin there too. Returns 0,
  * -ENOTDIR, or an error from file_open.

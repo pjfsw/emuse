@@ -31,6 +31,7 @@
 #define SYS_SET_TIME 21
 #define SYS_UNLINK  22
 #define SYS_MAKE_DIRECTORY 23
+#define SYS_REMOVE_DIRECTORY 24
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -164,5 +165,10 @@ INLINE_ASM("\ttrap\t#0");
 // -EEXIST if something is there already, -ENOENT, -EINVAL for a name
 // the file system can not hold, -ENOSPC...
 #define sysmakedirectory(path) syscall1(SYS_MAKE_DIRECTORY,(int)(path))
+
+// Remove the directory path, which must be empty. Returns 0, or a
+// negative error code: -ENOTEMPTY, -ENOENT, -ENOTDIR for a file, -EBUSY
+// for the root of a volume... Do not remove open directories.
+#define sysremovedirectory(path) syscall1(SYS_REMOVE_DIRECTORY,(int)(path))
 
 #endif

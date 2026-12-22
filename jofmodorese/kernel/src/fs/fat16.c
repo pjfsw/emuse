@@ -7,7 +7,7 @@
 #include "../kstring.h"
 
 // FAT16: reading and writing files, which grow and shrink as needed,
-// creating and removing them, and creating directories, with long names.
+// creating and removing them and directories, with long names.
 // Everything on disk is little endian, and 16- and 32-bit
 // fields may be at odd addresses, which the 68000 cannot read in one go:
 // fields are put together from bytes.
@@ -519,12 +519,9 @@ static bool is_directory_entry(const uint8_t *entry) {
     return ((entry[ENTRY_ATTRIBUTES] & ATTRIBUTE_DIRECTORY) != 0);
 }
 
-/* A new open file at position 0, or NULL if there is no memory */
-static Fat16File *new_file(Fat16Volume *volume, uint16_t start_cluster, uint32_t size, bool is_directory) {
-    Fat16File *fat_file = allocate_kernel(sizeof(Fat16File));
-    if (fat_file == NULL) {
-        return NULL;
-    }
+/* Fill in fat_file as an open file at position 0 */
+static void init_file(Fat16File *fat_file, Fat16Volume *volume, uint16_t start_cluster, uint32_t size,
+                      bool is_directory) {
     fat_file->file.ops = &fat16_file_ops;
     fat_file->file.position = 0;
     fat_file->file.size = size;
@@ -537,6 +534,14 @@ static Fat16File *new_file(Fat16Volume *volume, uint16_t start_cluster, uint32_t
     fat_file->entry_sector = 0;
     fat_file->entry_offset = 0;
     fat_file->is_modified = false;
+}
+
+/* A new open file at position 0, or NULL if there is no memory */
+static Fat16File *new_file(Fat16Volume *volume, uint16_t start_cluster, uint32_t size, bool is_directory) {
+    Fat16File *fat_file = allocate_kernel(sizeof(Fat16File));
+    if (fat_file != NULL) {
+        init_file(fat_file, volume, start_cluster, size, is_directory);
+    }
     return fat_file;
 }
 
@@ -895,12 +900,32 @@ static int delete_entries(Fat16File *directory, const EntryPlace *place) {
 }
 
 /*
- * Remove name from directory: mark its entries as deleted, then free
- * its clusters. In that order, so a crash in between only leaves
- * clusters fsck can free, never an entry pointing at free ones.
- * Directories are not removed here (rmdir is a later step).
+ * Look for entries besides "." and ".." in the directory that starts at
+ * start_cluster, through all its clusters. Hidden entries count too.
+ * Returns 0 if there are none, -ENOTEMPTY, or another negative error
+ * code. Lock held.
  */
-static int fat16_unlink(File *directory, const char *name) {
+static int check_empty(Fat16Volume *volume, uint16_t start_cluster) {
+    Fat16File directory;        // Only used here: not from the heap, as open files are
+    uint8_t raw[DIRECTORY_ENTRY_SIZE];
+    char long_name[FILE_NAME_SIZE];
+    uint32_t first_position;
+    int result;
+    init_file(&directory, volume, start_cluster, 0, true);
+    do {
+        result = next_entry(&directory, raw, long_name, &first_position);
+    } while ((result == 1) && (raw[0] == '.'));
+    return (result == 1) ? -ENOTEMPTY : result;
+}
+
+/*
+ * Remove name from directory: a directory, which must be empty, if
+ * is_directory, otherwise a file. Its entries are marked as deleted,
+ * and then its clusters freed. In that order, so a crash in between
+ * only leaves clusters fsck can free, never an entry pointing at free
+ * ones.
+ */
+static int remove_name(File *directory, const char *name, bool is_directory) {
     Fat16File *fat_directory = (Fat16File *)directory;
     Fat16Volume *volume = fat_directory->volume;
     uint8_t raw[DIRECTORY_ENTRY_SIZE];
@@ -910,16 +935,28 @@ static int fat16_unlink(File *directory, const char *name) {
     int result = find_entry(fat_directory, name, raw, &place);
     if (result == 0) {
         result = -ENOENT;
-    } else if ((result == 1) && is_directory_entry(raw)) {
-        result = -EISDIR;
+    } else if ((result == 1) && (is_directory_entry(raw) != is_directory)) {
+        result = is_directory ? -ENOTDIR : -EISDIR;
     } else if (result == 1) {
-        result = delete_entries(fat_directory, &place);
+        uint16_t start_cluster = get_little_endian16(&raw[ENTRY_CLUSTER]);
+        result = is_directory ? check_empty(volume, start_cluster) : 0;
         if (result == 0) {
-            result = free_chain(volume, get_little_endian16(&raw[ENTRY_CLUSTER]));
+            result = delete_entries(fat_directory, &place);
+        }
+        if (result == 0) {
+            result = free_chain(volume, start_cluster);
         }
     }
     mutex_unlock(&volume->lock);
     return result;
+}
+
+static int fat16_unlink(File *directory, const char *name) {
+    return remove_name(directory, name, false);
+}
+
+static int fat16_remove_directory(File *directory, const char *name) {
+    return remove_name(directory, name, true);
 }
 
 // What make_short_name found
@@ -1466,6 +1503,7 @@ static const FileOps fat16_file_ops = {
     .create = fat16_create,
     .make_directory = fat16_make_directory,
     .unlink = fat16_unlink,
+    .remove_directory = fat16_remove_directory,
     .close = fat16_close
 };
 

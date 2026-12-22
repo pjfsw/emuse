@@ -31,6 +31,9 @@ void command_rm(int argc, char *argv[]);
 /* mkdir <directory...>: create directories */
 void command_mkdir(int argc, char *argv[]);
 
+/* rmdir <directory...>: remove empty directories */
+void command_rmdir(int argc, char *argv[]);
+
 /* cd [directory]: change the current directory, or show it if none is given */
 void command_cd(int argc, char *argv[]);
 

@@ -53,6 +53,7 @@ set(C_SOURCES
     src/apps/shell/uptime.c
     src/apps/shell/rm.c
     src/apps/shell/mkdir.c
+    src/apps/shell/rmdir.c
     ../libc/src/string.c
     ../libc/src/stdio.c
     ../libc/src/unistd.c

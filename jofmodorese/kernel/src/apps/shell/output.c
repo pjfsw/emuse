@@ -45,6 +45,7 @@ static const struct {
     { ENOEXEC, "not a program" },
     { E2BIG, "argument list too long" },
     { ENOMEM, "out of memory" },
+    { EBUSY, "in use" },
     { EEXIST, "already exists" },
     { ENOTDIR, "not a directory" },
     { EISDIR, "is a directory" },
@@ -53,6 +54,7 @@ static const struct {
     { ENOSPC, "no space" },
     { EROFS, "read-only" },
     { ENAMETOOLONG, "name too long" },
+    { ENOTEMPTY, "directory not empty" },
 };
 
 /* Print "what: message" for a negative error code from a system call */
