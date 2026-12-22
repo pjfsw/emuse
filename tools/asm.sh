@@ -29,7 +29,7 @@ vasmm68k_mot \
     "$INPUT" \
     -o "$BINFILE"
 
-python "$(dirname "$0")/mkhex.py" "$BINFILE" "$HEXFILE"
+python3 "$(dirname "$0")/mkhex.py" "$BINFILE" "$HEXFILE"
 
 echo "Generated:"
 echo "  $BINFILE"

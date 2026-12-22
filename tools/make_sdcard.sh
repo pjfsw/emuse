@@ -10,7 +10,7 @@
 # The image is 64 MB, the emulator's card size, with FAT16 partitions of
 # type 0x0E, as on the real card. SD2: is a small one for testing a full
 # disk: one sector per cluster, and a filler file that leaves only
-# sd2_free_clusters free. Needs sfdisk, mkfs.fat (dosfstools), mcopy and
+# sd2_free_clusters free. Needs mkfs.fat (dosfstools), mcopy and
 # mdir (mtools) and python3.
 
 set -euo pipefail
@@ -48,7 +48,7 @@ while read -r source target comment; do    # comment: anything after the target,
     volume="${target%%:*}"
     path="${target#*:}"
     path="${path#/}"
-    case "${volume^^}" in
+    case "$(echo "$volume" | tr '[:lower:]' '[:upper:]')" in
         SD0) folder="$staging/sd0" ;;
         SD1) folder="$staging/sd1" ;;
         SD2) folder="$staging/sd2" ;;
@@ -70,11 +70,18 @@ mkdir -p "$(dirname "$image")"
 rm -f "$image"
 truncate -s "${image_megabytes}M" "$image"
 
-sfdisk --quiet "$image" <<END
-label: dos
-start=${partition_starts[0]}, size=${partition_sizes[0]}, type=e
-start=${partition_starts[1]}, size=${partition_sizes[1]}, type=e
-start=${partition_starts[2]}, size=${partition_sizes[2]}, type=e
+python3 -I - "$image" "${partition_starts[@]}" "${partition_sizes[@]}" <<'END'
+import struct, sys
+numbers = [int(argument) for argument in sys.argv[2:]]
+count = len(numbers) // 2
+with open(sys.argv[1], "r+b") as image:
+    for index in range(count):
+        # Not bootable, type 0x0E (FAT16 LBA), CHS fields unused
+        image.seek(446 + index * 16)
+        image.write(struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", 0x0E, b"\xfe\xff\xff",
+                                numbers[index], numbers[count + index]))
+    image.seek(510)
+    image.write(b"\x55\xaa")
 END
 
 # mtools address of partition $1 in the image
@@ -88,7 +95,7 @@ for index in 0 1 2; do
     if [ -n "${cluster_sizes[$index]}" ]; then
         cluster_option=(-s "${cluster_sizes[$index]}")
     fi
-    mkfs.fat -F 16 "${cluster_option[@]}" -n "${volume_labels[$index]}" -h "${partition_starts[$index]}" \
+    mkfs.fat -F 16 ${cluster_option[@]+"${cluster_option[@]}"} -n "${volume_labels[$index]}" -h "${partition_starts[$index]}" \
         --offset "${partition_starts[$index]}" "$image" $(( ${partition_sizes[$index]} / 2 )) \
         > /dev/null 2> >(grep -v "block count mismatch" >&2)    # It sees the whole image after the offset
     folder="$staging/sd${index}"

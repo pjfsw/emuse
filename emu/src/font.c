@@ -3,7 +3,7 @@
 
 static const unsigned char packed_font_data[] = {
     //#embed "font.bin"
-    #embed "IBM_VGA_8x16.bin"
+#include "font_data.inc"
 };
 
 void fontInit(Font *font, SDL_Renderer *renderer) {

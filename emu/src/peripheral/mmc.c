@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include <string.h>
 #include <stdio.h>
 #include "mmc.h"
@@ -206,7 +207,7 @@ static void stateWaitCommand(Mmc *mmc, uint8_t clk) {
             mmc->expectedCommand = expectedCommands[mmc->expectedCommand].error_state;
             mmc->okResponse = false;
         }
-        printf("MMC: Received CMD: %06lx, response %d\n", mmc->command, mmc->output);
+        printf("MMC: Received CMD: %06" PRIx64 ", response %d\n", mmc->command, mmc->output);
         initStateWriteByte(mmc, MMC_AFTER_COMMAND_RESPONSE);
         mmc->commandPtr = 0;
     }

@@ -282,6 +282,8 @@ static void disassembleMovem(DecodedInstruction *di, Instruction *instruction) {
         case IS_WORD:
             addDisassembly(instruction, ".W", SYM_MNEMONIC);
             break;
+        default:
+            break;
     }
     addPadding(instruction);
     addDisassembly(instruction, " ", SYM_SYMBOL);
@@ -380,10 +382,13 @@ static void disassemble(M68k *cpu, M68kRegisters *regs, char *address, Instructi
         case IF_BIT:
             disassembleBit(&di, instruction);
             break;
-        case IF_UNKNOWN:
+        case IF_UNKNOWN: {
             char s[100];
             sprintf(s, " $%04x", opcode);
             addDisassembly(instruction, s, SYM_UNKNOWN);
+            break;
+        }
+        default:
             break;
     }
 }

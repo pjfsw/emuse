@@ -70,6 +70,16 @@ PtsHandler *ptsHandlerCreate() {
         fprintf(stderr, "Failed to open pseudo terminal: %s\n", strerror(errno));
         return false;
     }
+    grantpt(fdm);
+    unlockpt(fdm);
+
+    // Keep the slave side open: macOS has no terminal settings before it is
+    // opened, and drops them (and fails writes) when the last one closes it
+    int fds = open(ptsname(fdm), O_RDWR | O_NOCTTY);
+    if (fds == -1) {
+        perror("Failed to open pseudo terminal slave");
+    }
+
     struct termios config;
     if(tcgetattr(fdm, &config) < 0) {
         perror("Failed to get termios config");
@@ -99,12 +109,6 @@ PtsHandler *ptsHandlerCreate() {
     } else {
         printf("Symlink %s -> %s created\n",symlinkName, pts->pts_name);
     }
-
-    grantpt(reader->fdm);
-    unlockpt(reader->fdm);
-
-    int fds = open(ptsname(reader->fdm), O_RDWR);
-    close(fds);
 
     int rc = pthread_create(&reader->read_thread, NULL, read_thread, reader);
     if (rc == -1) {

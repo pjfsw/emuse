@@ -99,7 +99,7 @@ static int writeDestWithFlagSetting(
     DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata, uint32_t value, bool setFlags) {
     uint32_t cycleCount = -1;
 
-    if ((di->dst.mode == AM_DREG)) {
+    if (di->dst.mode == AM_DREG) {
         cycleCount = 0;
         if (di->size == IS_LONG) {
             if (setFlags) {
