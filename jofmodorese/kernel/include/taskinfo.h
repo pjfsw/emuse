@@ -34,6 +34,10 @@ typedef struct {
     uint8_t  state;             /* TaskState */
     uint8_t  priority;
     char     name[TASK_INFO_NAME_LEN];  /* Always zero-terminated */
+    uint16_t stack_used;        // The most of its supervisor stack it ever used, in bytes...
+    uint16_t stack_size;        // ...of this many
+    uint16_t user_stack_used;   // The same for its user stack
+    uint16_t user_stack_size;
 } TaskInfo;
 
 #endif

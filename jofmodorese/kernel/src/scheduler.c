@@ -17,6 +17,7 @@
 #define MS_TO_TICKS_MUL ((TICK_HZ * 65536UL) / 1000)
 
 #define STACK_MAGIC     0xDEADBEEF
+#define STACK_FILL      0x5A5A5A5A  // New stacks are filled with it: words still holding it were never used
 #define STASK_INITIAL_SR 0x2200  // Supervisor mode, interrupt mask 2 (see isr_configure)
 #define UTASK_INITIAL_SR 0x0200  // User mode
 #define SR_SUPERVISOR    0x2000  // The S bit
@@ -312,6 +313,27 @@ static uint16_t allocate_pid(void) {
     }
 }
 
+/* Fill stack (size bytes) with STACK_FILL, to see later how much of it was used */
+static void fill_stack(uint32_t *stack, size_t size) {
+    for (size_t i = 0; i < (size / 4); i++) {
+        stack[i] = STACK_FILL;
+    }
+}
+
+/*
+ * The most of stack (size bytes) that was ever used, in bytes: stacks
+ * grow down, so everything above the lowest word that no longer holds
+ * STACK_FILL. Word 0 holds STACK_MAGIC, so a stack that was used all
+ * the way down shows as full.
+ */
+static uint16_t stack_used(const uint32_t *stack, size_t size) {
+    size_t i = 1;
+    while ((i < (size / 4)) && (stack[i] == STACK_FILL)) {
+        i++;
+    }
+    return (uint16_t)(size - (i * 4));
+}
+
 /*
  * Create a task in a free slot, on the given stacks (sizes in bytes).
  * The idle task gets pid 0, all others the next free pid. The
@@ -337,6 +359,8 @@ static uint16_t allocate_pid(void) {
 static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_sr,
                            uint32_t *stack, size_t stack_size,
                            uint32_t *user_stack, size_t user_stack_size) {
+    fill_stack(stack, stack_size);  // Before the interrupts are off: nothing else uses them yet
+    fill_stack(user_stack, user_stack_size);
     uint16_t sr = irq_save();   /* The scheduler must not see a half created task */
     for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
         if (t->state != TASK_FREE) {
@@ -379,6 +403,8 @@ static Task *schedule_task(const char *name, TaskEntry entry, uint16_t initial_s
         file_descriptors_init(t);
         t->stack_base = stack;
         t->user_stack_base = user_stack;
+        t->stack_size = (uint16_t)stack_size;
+        t->user_stack_size = (uint16_t)user_stack_size;
         kstrlcpy(t->name, name, TASK_NAME_LEN);
         kstrlcpy(t->current_directory, (current != NULL) ? current->current_directory : "", PATH_SIZE);
         irq_restore(sr);
@@ -549,7 +575,10 @@ void task_set_priority(Task *task, uint8_t priority) {
 
 int task_list(REG("d1") int capacity, REG("a1") TaskInfo *buf) {
     int count = 0;
-    uint16_t sr = irq_save();   /* One consistent snapshot: no task changes during the copy */
+    // One consistent snapshot: no task changes during the copy. Looking
+    // through the stacks for STACK_FILL keeps the interrupts off for a
+    // few milliseconds: fine for ps, not for something called often
+    uint16_t sr = irq_save();
     for (Task *t = tasks; t < &tasks[MAX_TASKS]; t++) {
         if (t->state == TASK_FREE) {
             continue;
@@ -560,6 +589,10 @@ int task_list(REG("d1") int capacity, REG("a1") TaskInfo *buf) {
             info->state = t->state;
             info->priority = t->priority;
             kstrlcpy(info->name, t->name, TASK_INFO_NAME_LEN);
+            info->stack_used = stack_used(t->stack_base, t->stack_size);
+            info->stack_size = t->stack_size;
+            info->user_stack_used = stack_used(t->user_stack_base, t->user_stack_size);
+            info->user_stack_size = t->user_stack_size;
         }
         count++;
     }

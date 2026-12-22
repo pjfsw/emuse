@@ -6,7 +6,7 @@
 #include "path.h"
 
 #define MAX_TASKS       16
-#define TASK_STACK_SIZE 2048    /* Bytes per task */
+#define TASK_STACK_SIZE 4096    /* Bytes per task: ps shows how much a task used */
 #define USER_STACK_SIZE 2048    /* Bytes per task */
 #define TASK_NAME_LEN   16      /* Including terminator */
 #define MAX_OPEN_FILES  8       // Per task, STDIN, STDOUT and STDERR included
@@ -32,6 +32,8 @@ typedef struct Task {
     uint32_t     wake_tick;
     uint32_t    *stack_base;  /* Lowest address of supervisor stack, holds STACK_MAGIC */
     uint32_t    *user_stack_base;  /* Lowest address of user stack, holds STACK_MAGIC */
+    uint16_t     stack_size;        // In bytes, for the stack use systasklist shows
+    uint16_t     user_stack_size;
     char         name[TASK_NAME_LEN];  /* Copied, always zero-terminated */
     int32_t      exit_code;   /* Return value of the entry function, valid when TASK_ZOMBIE */
     struct Console *console;    // Passed on to tasks it starts
