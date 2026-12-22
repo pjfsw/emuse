@@ -4,11 +4,13 @@
 #include "arch.h"
 #include "stdint.h"
 
-// Error values the dos functions return. The same as -ENOENT and -ENOSPC in the
+// Error values the dos functions return. The same as -ENOENT and so on in the
 // kernel's errors.h, so the kernel build passes them on unchanged. The
 // legacy build can not see errors.h, so they are named here
 #define DOS_ERROR_NOT_SUPPORTED (-1)    // The legacy build (BIOS) can not write files
 #define DOS_ERROR_NOT_FOUND     (-2)    // No such file: -ENOENT
+#define DOS_ERROR_BUSY          (-16)   // Open in another program: -EBUSY
+#define DOS_ERROR_IS_DIRECTORY  (-21)   // Not a file: -EISDIR
 #define DOS_ERROR_NO_SPACE      (-28)   // The disk is full: -ENOSPC
 
 typedef struct {
@@ -30,7 +32,7 @@ typedef struct {
  * ctx - Pointer to target context
  * path - The path (directory or file)
  * 
- * Return 0 on success or < 0 on error
+ * Return 0 on success or < 0 on error, DOS_ERROR_NOT_FOUND if it does not exist
  */
 extern int32_t REG("d0") dosCreateCtx(REG("a0") DosCtx *ctx, REG("a1") const char *path);
 

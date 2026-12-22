@@ -72,10 +72,13 @@ static const uint8_t long_name_offsets[LONG_NAME_PART_LENGTH] = {
     1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30
 };
 
+struct Fat16File;
+
 // A mounted FAT16 volume
 typedef struct {
     FileSystem file_system;     // MUST be first: the FileSystem * is cast back to Fat16Volume *
     Mutex    lock;              // One task at a time uses the buffers and the open files' positions
+    struct Fat16File *open_files;   // All open files and directories, linked by next_open
     uint32_t fat_start;         // First sector of the first FAT
     uint16_t sectors_per_fat;
     uint8_t  fat_count;         // Copies of the FAT, usually 2: all are written
@@ -95,9 +98,10 @@ typedef struct {
 } Fat16Volume;
 
 // An open FAT16 file or directory
-typedef struct {
+typedef struct Fat16File {
     File file;                  // MUST be first: the File * is cast back to Fat16File *
     Fat16Volume *volume;
+    struct Fat16File *next_open;    // In the volume's open_files
     uint16_t start_cluster;     // 0 for a directory: the fixed root directory area, which has no clusters
     uint16_t current_cluster;   // The cluster that holds the position...
     uint32_t current_index;     // ...and its place in the chain, 0 for start_cluster
@@ -527,6 +531,7 @@ static void init_file(Fat16File *fat_file, Fat16Volume *volume, uint16_t start_c
     fat_file->file.size = size;
     fat_file->file.is_directory = is_directory;
     fat_file->volume = volume;
+    fat_file->next_open = NULL;
     fat_file->file.writable = false;
     fat_file->start_cluster = start_cluster;
     fat_file->current_cluster = start_cluster;
@@ -536,11 +541,37 @@ static void init_file(Fat16File *fat_file, Fat16Volume *volume, uint16_t start_c
     fat_file->is_modified = false;
 }
 
-/* A new open file at position 0, or NULL if there is no memory */
-static Fat16File *new_file(Fat16Volume *volume, uint16_t start_cluster, uint32_t size, bool is_directory) {
+/*
+ * A new open file at position 0, in the volume's list of open files, or
+ * NULL if there is no memory. Its directory entry is at entry_offset in
+ * entry_sector, both 0 for the root directory. Lock held, since before
+ * the entry was found: so it can not be removed in between.
+ */
+static Fat16File *new_file(Fat16Volume *volume, uint16_t start_cluster, uint32_t size, bool is_directory,
+                           uint32_t entry_sector, uint16_t entry_offset) {
     Fat16File *fat_file = allocate_kernel(sizeof(Fat16File));
     if (fat_file != NULL) {
         init_file(fat_file, volume, start_cluster, size, is_directory);
+        fat_file->entry_sector = entry_sector;
+        fat_file->entry_offset = entry_offset;
+        fat_file->next_open = volume->open_files;
+        volume->open_files = fat_file;
+    }
+    return fat_file;
+}
+
+/*
+ * An open file or directory with its entry at entry_offset in
+ * entry_sector, other than except (NULL: any), or NULL if there is
+ * none. The place of the entry is what tells files apart: it stays the
+ * same as long as the file exists. Lock held.
+ */
+static Fat16File *find_open_file(Fat16Volume *volume, uint32_t entry_sector, uint16_t entry_offset,
+                                 const Fat16File *except) {
+    Fat16File *fat_file = volume->open_files;
+    while ((fat_file != NULL) && ((fat_file == except) || (fat_file->entry_sector != entry_sector) ||
+                                  (fat_file->entry_offset != entry_offset))) {
+        fat_file = fat_file->next_open;
     }
     return fat_file;
 }
@@ -652,23 +683,43 @@ static int fat16_lookup(File *directory, const char *name, File **result) {
     EntryPlace place;
 
     mutex_lock(&volume->lock);
-    int found = find_entry(fat_directory, name, raw, &place);
+    int status = find_entry(fat_directory, name, raw, &place);
+    if (status == 0) {
+        status = -ENOENT;
+    } else if (status == 1) {
+        // Many may read a file, but not while one writes it. A writer is always the only one that has it open
+        Fat16File *open_file = find_open_file(volume, place.sector, place.offset, NULL);
+        if ((open_file != NULL) && open_file->file.writable) {
+            status = -EBUSY;
+        } else {
+            // ".." of a directory in the root has cluster 0, so it opens the root area
+            bool is_directory = is_directory_entry(raw);
+            uint32_t size = is_directory ? 0 : get_little_endian32(&raw[ENTRY_SIZE]);
+            Fat16File *fat_file = new_file(volume, get_little_endian16(&raw[ENTRY_CLUSTER]), size,
+                                           is_directory, place.sector, place.offset);
+            status = (fat_file == NULL) ? -ENOMEM : 0;
+            if (fat_file != NULL) {
+                *result = &fat_file->file;
+            }
+        }
+    }
     mutex_unlock(&volume->lock);
-    if (found <= 0) {
-        return (found < 0) ? found : -ENOENT;
-    }
+    return status;
+}
 
-    // ".." of a directory in the root has cluster 0, so it opens the root area
-    bool is_directory = is_directory_entry(raw);
-    uint32_t size = is_directory ? 0 : get_little_endian32(&raw[ENTRY_SIZE]);
-    Fat16File *fat_file = new_file(volume, get_little_endian16(&raw[ENTRY_CLUSTER]), size, is_directory);
-    if (fat_file == NULL) {
-        return -ENOMEM;
+/* Let an open file be written, if nobody else has it open */
+static int fat16_open_for_writing(File *file) {
+    Fat16File *fat_file = (Fat16File *)file;
+    Fat16Volume *volume = fat_file->volume;
+    int result = 0;
+    mutex_lock(&volume->lock);
+    if (find_open_file(volume, fat_file->entry_sector, fat_file->entry_offset, fat_file) != NULL) {
+        result = -EBUSY;
+    } else {
+        file->writable = true;
     }
-    fat_file->entry_sector = place.sector;
-    fat_file->entry_offset = place.offset;
-    *result = &fat_file->file;
-    return 0;
+    mutex_unlock(&volume->lock);
+    return result;
 }
 
 static int fat16_seek(File *file, uint32_t position) {
@@ -832,12 +883,19 @@ static int finish_writing(Fat16File *fat_file) {
 
 static int fat16_close(File *file) {
     Fat16File *fat_file = (Fat16File *)file;
+    Fat16Volume *volume = fat_file->volume;
     int result = 0;
+    mutex_lock(&volume->lock);
     if (fat_file->is_modified) {
-        mutex_lock(&fat_file->volume->lock);
         result = finish_writing(fat_file);
-        mutex_unlock(&fat_file->volume->lock);
     }
+    // Out of the list only now: until its entry is updated, nobody else may open it
+    Fat16File **link = &volume->open_files;
+    while (*link != fat_file) {
+        link = &(*link)->next_open;
+    }
+    *link = fat_file->next_open;
+    mutex_unlock(&volume->lock);
     free_kernel(file);
     return result;
 }
@@ -920,7 +978,8 @@ static int check_empty(Fat16Volume *volume, uint16_t start_cluster) {
 
 /*
  * Remove name from directory: a directory, which must be empty, if
- * is_directory, otherwise a file. Its entries are marked as deleted,
+ * is_directory, otherwise a file. Not while it is open: -EBUSY. Its
+ * entries are marked as deleted,
  * and then its clusters freed. In that order, so a crash in between
  * only leaves clusters fsck can free, never an entry pointing at free
  * ones.
@@ -937,6 +996,8 @@ static int remove_name(File *directory, const char *name, bool is_directory) {
         result = -ENOENT;
     } else if ((result == 1) && (is_directory_entry(raw) != is_directory)) {
         result = is_directory ? -ENOTDIR : -EISDIR;
+    } else if ((result == 1) && (find_open_file(volume, place.sector, place.offset, NULL) != NULL)) {
+        result = -EBUSY;        // Its clusters are in use
     } else if (result == 1) {
         uint16_t start_cluster = get_little_endian16(&raw[ENTRY_CLUSTER]);
         result = is_directory ? check_empty(volume, start_cluster) : 0;
@@ -1410,19 +1471,16 @@ static int fat16_create(File *directory, const char *name, File **result) {
     uint16_t entry_offset = 0;
     mutex_lock(&volume->lock);
     int status = add_entry(fat_directory, name, entry, &entry_sector, &entry_offset);
+    if (status == 0) {
+        Fat16File *fat_file = new_file(volume, 0, 0, false, entry_sector, entry_offset);
+        if (fat_file == NULL) {
+            status = -ENOMEM;   // The entry is there, empty: as if it was created and closed
+        } else {
+            *result = &fat_file->file;
+        }
+    }
     mutex_unlock(&volume->lock);
-    if (status < 0) {
-        return status;
-    }
-
-    Fat16File *fat_file = new_file(volume, 0, 0, false);
-    if (fat_file == NULL) {
-        return -ENOMEM;         // The entry is there, empty: as if it was created and closed
-    }
-    fat_file->entry_sector = entry_sector;
-    fat_file->entry_offset = entry_offset;
-    *result = &fat_file->file;
-    return 0;
+    return status;
 }
 
 /*
@@ -1496,6 +1554,7 @@ static int fat16_make_directory(File *directory, const char *name) {
 static const FileOps fat16_file_ops = {
     .read = fat16_read,
     .write = fat16_write,
+    .open_for_writing = fat16_open_for_writing,
     .truncate = fat16_truncate,
     .seek = fat16_seek,
     .read_directory = fat16_read_directory,
@@ -1508,7 +1567,10 @@ static const FileOps fat16_file_ops = {
 };
 
 static int fat16_root(FileSystem *file_system, File **directory) {
-    Fat16File *root = new_file((Fat16Volume *)file_system, 0, 0, true);
+    Fat16Volume *volume = (Fat16Volume *)file_system;
+    mutex_lock(&volume->lock);
+    Fat16File *root = new_file(volume, 0, 0, true, 0, 0);
+    mutex_unlock(&volume->lock);
     if (root == NULL) {
         return -ENOMEM;
     }
@@ -1590,6 +1652,7 @@ int fat16_mount(BlockDevice *device, FileSystem **file_system) {
     volume->file_system.ops = &fat16_file_system_ops;
     volume->file_system.device = device;
     volume->lock = unlocked_mutex;
+    volume->open_files = NULL;
     volume->fat_sector_number = 0;
     volume->sector_number = NO_SECTOR;
     volume->next_free = FIRST_CLUSTER;

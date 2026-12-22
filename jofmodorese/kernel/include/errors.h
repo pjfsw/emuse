@@ -18,7 +18,7 @@
 #define ECHILD  10      // No such child task to wait for
 #define EAGAIN  11      // Out of resources (task slots, ...), try again later
 #define ENOMEM  12      // Out of memory
-#define EBUSY   16      // In use: the root of a volume can not be removed
+#define EBUSY   16      // In use: the file is open, or it is the root of a volume
 #define EEXIST  17      // The name is taken: a file or directory is there already
 #define ENOTDIR 20      // Not a directory
 #define EISDIR  21      // Is a directory

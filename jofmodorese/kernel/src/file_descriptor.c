@@ -67,12 +67,17 @@ int k_open(REG("d1") const char *path, REG("d2") int flags) {
         return result;
     }
     if ((flags & O_ACCMODE) != O_RDONLY) {
-        if (file->is_directory || (file->ops->write == NULL)) {
-            int error = file->is_directory ? -EISDIR : -EROFS;
-            close_file(file);
-            return error;
+        if (file->is_directory) {
+            result = -EISDIR;
+        } else if (file->ops->open_for_writing == NULL) {
+            result = -EROFS;
+        } else {
+            result = file->ops->open_for_writing(file);
         }
-        file->writable = true;
+        if (result < 0) {
+            close_file(file);
+            return result;
+        }
         if (((flags & O_TRUNC) != 0) && (file->ops->truncate != NULL)) {
             file->ops->truncate(file);
         }

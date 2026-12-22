@@ -20,13 +20,17 @@ typedef struct {
     int  (*read)(struct File *file, void *buffer, uint32_t length);
     // Write length bytes at the position. Returns the number written, or a negative error code
     int  (*write)(struct File *file, const void *buffer, uint32_t length);
+    // Let the file, just opened, be written: sets writable. Returns 0, or -EBUSY if it is
+    // open elsewhere too. Until it is closed, lookup returns -EBUSY for it
+    int  (*open_for_writing)(struct File *file);
     // Make the file empty: size and position 0 (sysopen with O_TRUNC)
     int  (*truncate)(struct File *file);
     // Set the position. Returns it, or a negative error code
     int  (*seek)(struct File *file, uint32_t position);
     // Next entry of a directory. Returns 1 for an entry, 0 when there are no more, or -ENOTDIR
     int  (*read_directory)(struct File *file, DirectoryEntry *entry);
-    // Find name (one path component) in directory, open it as *result. Returns 0 or -ENOENT
+    // Find name (one path component) in directory, open it as *result. Returns 0,
+    // -ENOENT, -EBUSY if it is open for writing, or another negative error code
     int  (*lookup)(struct File *directory, const char *name, struct File **result);
     // Create the file name (one path component, not there yet) in directory, empty, and open
     // it as *result. Returns 0, -EINVAL for a name it can not hold, -ENOSPC, or another error
@@ -35,10 +39,10 @@ typedef struct {
     // Returns 0, -EINVAL for a name it can not hold, -ENOSPC, or another error
     int  (*make_directory)(struct File *directory, const char *name);
     // Remove the file name (one path component) from directory, and free its contents.
-    // Returns 0, -ENOENT, -EISDIR for a directory, or another negative error code
+    // Returns 0, -ENOENT, -EISDIR for a directory, -EBUSY if it is open, or another error
     int  (*unlink)(struct File *directory, const char *name);
     // Remove the directory name (one path component) from directory. It must be empty.
-    // Returns 0, -ENOENT, -ENOTDIR for a file, -ENOTEMPTY, or another negative error code
+    // Returns 0, -ENOENT, -ENOTDIR for a file, -ENOTEMPTY, -EBUSY if it is open, or another error
     int  (*remove_directory)(struct File *directory, const char *name);
     // Finish writes and free the file. Returns 0, or an error from finishing (-EIO).
     // NULL: it is never freed (the console's File, shared by its tasks)

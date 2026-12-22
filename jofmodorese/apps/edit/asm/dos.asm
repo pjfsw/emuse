@@ -1,4 +1,5 @@
     include "rootlib.i"
+    include "errcode.i"
 
     section text,code
 
@@ -21,6 +22,10 @@ _dosCreateCtx:
     DOS_OPEN
     jsr DOS_CREATE_CONTEXT(a6)
     DOS_CLOSE
+    cmp.l #DOS_ERR_PATH_NOT_FOUND,d0
+    bne.s .done
+    moveq #-2,d0                ; DOS_ERROR_NOT_FOUND in dos.h
+.done:
     rts
 
 _dosReadFile:

@@ -133,7 +133,8 @@ INLINE_ASM("\ttrap\t#0");
 // case. flags from fcntl.h: O_RDONLY, O_WRONLY or O_RDWR, and O_TRUNC
 // and O_CREAT. Without O_CREAT the file must exist. Returns the fd, or
 // a negative error code: -ENOENT, -ENOTDIR, -EISDIR, -EROFS, -EMFILE,
-// -EINVAL for a name the file system can not hold, -ENOSPC...
+// -EINVAL for a name the file system can not hold, -ENOSPC... A file can
+// be open many times for reading, or once for writing: otherwise -EBUSY.
 #define sysopen(path, flags) syscall3(SYS_OPEN,(int)(path),(void *)0,(flags))
 
 // Close fd. Returns 0, or -EBADF. Files still open are closed when the task exits
@@ -158,7 +159,7 @@ INLINE_ASM("\ttrap\t#0");
 #define sysgetcurrentdirectory(buffer, size) syscall3(SYS_GET_CURRENT_DIRECTORY,(int)(buffer),(void *)0,(size))
 
 // Remove the file at path. Returns 0, or a negative error code:
-// -ENOENT, -EISDIR for a directory, -EROFS... Do not remove open files.
+// -ENOENT, -EISDIR for a directory, -EBUSY if it is open, -EROFS...
 #define sysunlink(path) syscall1(SYS_UNLINK,(int)(path))
 
 // Create the directory path, empty. Returns 0, or a negative error code:
@@ -168,7 +169,7 @@ INLINE_ASM("\ttrap\t#0");
 
 // Remove the directory path, which must be empty. Returns 0, or a
 // negative error code: -ENOTEMPTY, -ENOENT, -ENOTDIR for a file, -EBUSY
-// for the root of a volume... Do not remove open directories.
+// if it is open or the root of a volume...
 #define sysremovedirectory(path) syscall1(SYS_REMOVE_DIRECTORY,(int)(path))
 
 #endif

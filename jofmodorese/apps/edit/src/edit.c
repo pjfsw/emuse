@@ -114,17 +114,11 @@ static void insertLine(Data *data, char *text) {
 }
 
 char fileBuf[512];
-static int readFile(Data *data, char *input_file) {
-    DosCtx ctx;
-
-    if (dosCreateCtx(&ctx, input_file) != 0) {
-        return 0;
-    }
-
+static int readContext(Data *data, DosCtx *ctx) {
     uint32_t linePos = 0;
 
     for (;;) {
-        int32_t read = dosReadFile(&ctx, fileBuf, sizeof(fileBuf));
+        int32_t read = dosReadFile(ctx, fileBuf, sizeof(fileBuf));
 
         if (read < 0) {
             return read;
@@ -171,7 +165,25 @@ static int readFile(Data *data, char *input_file) {
     return 1;
 }
 
-static void dataInit(Data *data, char *input_file) {
+// Returns 0 or more, also for a file that does not exist: a new one. Or a
+// negative error code: then what was read must not be saved over the file
+static int readFile(Data *data, char *input_file) {
+    DosCtx ctx;
+
+    int32_t opened = dosCreateCtx(&ctx, input_file);
+    if (opened == DOS_ERROR_NOT_FOUND) {
+        return 0;
+    }
+    if (opened < 0) {
+        return opened;
+    }
+    int result = readContext(data, &ctx);
+    dosCloseFile(&ctx);
+    return result;
+}
+
+// Returns 0, or the negative error code from readFile
+static int dataInit(Data *data, char *input_file) {
     memclr(data, sizeof(Data));
     for (int i = 0; i < MAX_LINES; i++) {
         data->index[i] = -1;
@@ -179,9 +191,9 @@ static void dataInit(Data *data, char *input_file) {
     }
     data->freeCount = MAX_LINES;
     if (strlen(input_file) > 0) {
-        int32_t v = readFile(data, input_file);
-        if (v < 0) {
-            appendLine(data, "Read file failed");
+        int result = readFile(data, input_file);
+        if (result < 0) {
+            return result;
         }
     } else {
         appendLine(data, "Type some text!");
@@ -189,6 +201,7 @@ static void dataInit(Data *data, char *input_file) {
     if (data->count == 0) {
         appendLine(data, "");   // A new or empty file: one empty line to type in
     }
+    return 0;
 }
 
 static int getChar() {
@@ -381,6 +394,8 @@ static void save(Data *data) {
         showStatus(data, "Save failed: no such directory");
     } else if (result == DOS_ERROR_NO_SPACE) {
         showStatus(data, "Save failed: disk full");
+    } else if (result == DOS_ERROR_BUSY) {
+        showStatus(data, "Save failed: file in use");
     } else {
         showStatus(data, "Save failed");
     }
@@ -782,9 +797,21 @@ int editMain(char *inputFile) {
             conputs("File open ok!");
         }
     }*/
-    conputs("\x1b[?1049h");
     Data *data = &global_data;
-    dataInit(data, inputFile);    
+    int result = dataInit(data, inputFile);
+    if (result < 0) {
+        // The file is there but can not be read: saving would replace what is in it
+        conputs(inputFile);
+        if (result == DOS_ERROR_BUSY) {
+            conputs(": in use\r\n");
+        } else if (result == DOS_ERROR_IS_DIRECTORY) {
+            conputs(": is a directory\r\n");
+        } else {
+            conputs(": can not be read\r\n");
+        }
+        return 1;
+    }
+    conputs("\x1b[?1049h");
     data->fileName = inputFile;     // After dataInit, which clears data
     run(data);
     conresetarea();

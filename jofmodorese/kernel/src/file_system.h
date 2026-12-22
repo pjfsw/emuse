@@ -43,7 +43,8 @@ int file_path_normalize(const char *path, char *result);
 /*
  * Open path (see path.h; volume and file names ignore case) as *file.
  * Close it with file->ops->close. Returns 0 or a negative error code:
- * -ENOENT, -ENOTDIR, -ENAMETOOLONG, -ENOMEM, -EIO.
+ * -ENOENT, -ENOTDIR, -ENAMETOOLONG, -ENOMEM, -EIO, or -EBUSY for a file
+ * that is open for writing.
  */
 int file_open(const char *path, File **file);
 
@@ -68,9 +69,8 @@ int file_create(const char *path, File **file);
 /*
  * The SYS_UNLINK system call: remove the file at path. Returns 0,
  * -EISDIR for a directory, -EROFS if its file system can not remove
- * files, or an error from file_open (-ENOENT, -ENOTDIR, ...). A file
- * that is still open goes on using clusters that are free now: do not
- * remove open files (there is no guard against it yet).
+ * files, or an error from file_open (-ENOENT, -ENOTDIR, ...). Returns
+ * -EBUSY for a file that is open.
  */
 int k_unlink(REG("d1") const char *path);
 
@@ -85,9 +85,8 @@ int k_make_directory(REG("d1") const char *path);
 /*
  * The SYS_REMOVE_DIRECTORY system call: remove the directory path,
  * which must be empty. Returns 0, -ENOTEMPTY, -ENOTDIR for a file,
- * -EBUSY for the root of a volume, -EROFS if its file system can not
- * remove directories, or an error from file_open_parent. As with
- * k_unlink, there is no guard yet against removing one that is open.
+ * -EBUSY if it is open or the root of a volume, -EROFS if its file
+ * system can not remove directories, or an error from file_open_parent.
  */
 int k_remove_directory(REG("d1") const char *path);
 

@@ -16,7 +16,8 @@
  * created if it does not exist; a mode after flags is allowed, as in
  * POSIX, but not used: there are no permissions. Returns a file
  * descriptor, or -1 with the reason in errno (ENOENT, ENOTDIR, EISDIR,
- * EROFS, EMFILE, EINVAL for a name the file system can not hold,
+ * EROFS, EMFILE, EBUSY if it is open for writing, or to be written and
+ * open at all, EINVAL for a name the file system can not hold,
  * ENOSPC...).
  */
 int open(const char *path, int flags, ...);
