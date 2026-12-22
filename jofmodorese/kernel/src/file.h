@@ -28,6 +28,9 @@ typedef struct {
     int  (*read_directory)(struct File *file, DirectoryEntry *entry);
     // Find name (one path component) in directory, open it as *result. Returns 0 or -ENOENT
     int  (*lookup)(struct File *directory, const char *name, struct File **result);
+    // Create the file name (one path component, not there yet) in directory, empty, and open
+    // it as *result. Returns 0, -EINVAL for a name it can not hold, -ENOSPC, or another error
+    int  (*create)(struct File *directory, const char *name, struct File **result);
     // Remove the file name (one path component) from directory, and free its contents.
     // Returns 0, -ENOENT, -EISDIR for a directory, or another negative error code
     int  (*unlink)(struct File *directory, const char *name);

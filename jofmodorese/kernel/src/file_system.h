@@ -48,6 +48,24 @@ int file_path_normalize(const char *path, char *result);
 int file_open(const char *path, File **file);
 
 /*
+ * Open the directory that path is in as *directory, and copy the last
+ * name of path into name (FILE_NAME_SIZE bytes): what creating and
+ * removing work on. Close it with directory->ops->close. Returns 0,
+ * -EISDIR for the root of a volume (it has no name), -ENOTDIR, or an
+ * error from file_open.
+ */
+int file_open_parent(const char *path, File **directory, char *name);
+
+/*
+ * Create an empty file at path and open it as *file. It must not exist
+ * yet: k_open only calls this when file_open says -ENOENT. Returns 0,
+ * -EROFS if its file system can not create files, an error from its
+ * create (-EINVAL for a name it can not hold, -ENOSPC), or one from
+ * file_open_parent.
+ */
+int file_create(const char *path, File **file);
+
+/*
  * The SYS_UNLINK system call: remove the file at path. Returns 0,
  * -EISDIR for a directory, -EROFS if its file system can not remove
  * files, or an error from file_open (-ENOENT, -ENOTDIR, ...). A file

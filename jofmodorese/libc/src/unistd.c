@@ -24,7 +24,7 @@ ssize_t write(int fd, const void *buffer, size_t count) {
     return result(syswrite(fd, buffer, count));
 }
 
-int open(const char *path, int flags) {
+int open(const char *path, int flags, ...) {
     return result(sysopen(path, flags));
 }
 

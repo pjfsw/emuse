@@ -224,44 +224,70 @@ int file_open(const char *path, File **file) {
     return 0;
 }
 
-int k_unlink(REG("d1") const char *path) {
-    if (path == NULL) {
-        return -EINVAL;
-    }
+int file_open_parent(const char *path, File **directory, char *name) {
     char normalized[PATH_SIZE];
     int result = file_path_normalize(path, normalized);
     if (result < 0) {
         return result;
     }
     // Split it at the last '/', or after the ':': the directory, and the name in it
-    char *name = normalized;
+    char *last = normalized;
     for (char *c = normalized; *c != '\0'; c++) {
         if ((*c == '/') || (*c == ':')) {
-            name = c + 1;
+            last = c + 1;
         }
     }
-    if (*name == '\0') {
+    if (*last == '\0') {
         return -EISDIR;         // "SD0:", the root
     }
-    char name_copy[FILE_NAME_SIZE];
-    kstrlcpy(name_copy, name, FILE_NAME_SIZE);  // Fits: file_path_normalize checked the length
-    if (name[-1] == '/') {
-        name[-1] = '\0';        // "SD0:DIR/FILE" -> "SD0:DIR"
+    kstrlcpy(name, last, FILE_NAME_SIZE);   // Fits: file_path_normalize checked the length
+    if (last[-1] == '/') {
+        last[-1] = '\0';        // "SD0:DIR/FILE" -> "SD0:DIR"
     } else {
-        *name = '\0';           // "SD0:FILE" -> "SD0:"
+        *last = '\0';           // "SD0:FILE" -> "SD0:"
     }
 
-    File *directory;
-    result = file_open(normalized, &directory);
+    result = file_open(normalized, directory);
     if (result < 0) {
         return result;
     }
-    if (!directory->is_directory) {
-        result = -ENOTDIR;
-    } else if (directory->ops->unlink == NULL) {
+    if (!(*directory)->is_directory) {
+        (*directory)->ops->close(*directory);
+        return -ENOTDIR;
+    }
+    return 0;
+}
+
+int file_create(const char *path, File **file) {
+    File *directory;
+    char name[FILE_NAME_SIZE];
+    int result = file_open_parent(path, &directory, name);
+    if (result < 0) {
+        return result;
+    }
+    if (directory->ops->create == NULL) {
         result = -EROFS;
     } else {
-        result = directory->ops->unlink(directory, name_copy);
+        result = directory->ops->create(directory, name, file);
+    }
+    directory->ops->close(directory);
+    return result;
+}
+
+int k_unlink(REG("d1") const char *path) {
+    if (path == NULL) {
+        return -EINVAL;
+    }
+    File *directory;
+    char name[FILE_NAME_SIZE];
+    int result = file_open_parent(path, &directory, name);
+    if (result < 0) {
+        return result;
+    }
+    if (directory->ops->unlink == NULL) {
+        result = -EROFS;
+    } else {
+        result = directory->ops->unlink(directory, name);
     }
     directory->ops->close(directory);
     return result;

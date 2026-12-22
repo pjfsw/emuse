@@ -149,7 +149,7 @@ int32_t REG("d0") dosReadFile(REG("a0") DosCtx *ctx, REG("a1") void *buffer, REG
 }
 
 int32_t REG("d0") dosOpenWrite(REG("a0") DosCtx *ctx, REG("a1") const char *path) {
-    int fd = open(path, O_WRONLY | O_TRUNC);
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC);
     if (fd < 0) {
         return -errno;
     }

@@ -4,9 +4,10 @@
 #include "../mutex.h"
 #include <time.h>               // timegm and gmtime_r, from the libc
 #include "../clock.h"
+#include "../kstring.h"
 
-// FAT16, reading, and writing existing files: they grow and shrink as needed.
-// Files can be removed.
+// FAT16: reading and writing files, which grow and shrink as needed, and
+// creating and removing them, with long names.
 // Everything on disk is little endian, and 16- and 32-bit
 // fields may be at odd addresses, which the 68000 cannot read in one go:
 // fields are put together from bytes.
@@ -21,6 +22,8 @@
 #define MIN_CLUSTERS            4085        // Fewer is FAT12
 #define MAX_CLUSTERS            65524       // More is FAT32
 #define NO_SECTOR               0xFFFFFFFF  // sector_number when the buffer holds nothing valid
+#define MAX_ALIAS_NUMBER        999999      // The highest N in an alias "NAME~N": 6 digits leave 1 name character
+#define ALIAS_NUMBERS_NOTED     256         // Aliases taken that are noted one by one, to reuse the lowest free
 
 // Boot sector fields (the BIOS parameter block)
 #define BOOT_SECTORS_PER_CLUSTER 0x0d       // 8 bits
@@ -35,6 +38,11 @@
 #define ENTRY_NAME_LENGTH       8           // "FILE    TXT": 8 name characters, then 3 for the extension
 #define ENTRY_FULL_NAME_LENGTH  11
 #define ENTRY_ATTRIBUTES        11
+#define ENTRY_CASE              12          // 8 bits: the name or extension is shown in lower case (Windows NT)
+#define ENTRY_CREATED_TIME      14          // 16 bits, as ENTRY_TIME
+#define ENTRY_CREATED_DATE      16          // 16 bits, as ENTRY_DATE
+#define ENTRY_ACCESSED_DATE     18          // 16 bits, as ENTRY_DATE
+#define EARLIEST_DATE           ((1 << 5) | 1)  // 1980-01-01, as ENTRY_DATE: for new files when the clock is not set
 #define ENTRY_TIME              22          // 16 bits: last change, hour << 11 | minute << 5 | second / 2
 #define ENTRY_DATE              24          // 16 bits: last change, (year - 1980) << 9 | month << 5 | day
 #define ENTRY_CLUSTER           26          // 16 bits: first cluster
@@ -45,7 +53,10 @@
 #define ATTRIBUTE_HIDDEN        0x02        // Windows sets it on "System Volume Information"
 #define ATTRIBUTE_VOLUME_LABEL  0x08        // Also set in all long name parts
 #define ATTRIBUTE_DIRECTORY     0x10
+#define ATTRIBUTE_ARCHIVE       0x20        // Changed since the last backup: set on new files
 #define ATTRIBUTE_LONG_NAME     0x0F        // A long name part: read-only, hidden, system and volume label
+#define CASE_LOWER_NAME         0x08        // In ENTRY_CASE: "readme.txt" is kept as "README  TXT" with both
+#define CASE_LOWER_EXTENSION    0x10
 
 // Long names (VFAT): stored in parts of 13 UTF-16 characters, in entries just
 // before the 8.3 entry they belong to, last part first
@@ -115,6 +126,10 @@ static uint32_t get_little_endian32(const uint8_t *bytes) {
 
 static char to_upper(char c) {
     return ((c >= 'a') && (c <= 'z')) ? (c - 'a' + 'A') : c;
+}
+
+static char to_lower(char c) {
+    return ((c >= 'A') && (c <= 'Z')) ? (c - 'A' + 'a') : c;
 }
 
 /* True if the two names are the same, ignoring case: FAT keeps 8.3 names in upper case, and ignores case in long ones */
@@ -443,11 +458,16 @@ static int next_entry(Fat16File *directory, uint8_t *entry, char *long_name, uin
     }
 }
 
-/* Turn the name of entry, "FILE    TXT", into "FILE.TXT" */
+/*
+ * Turn the name of entry, "FILE    TXT", into "FILE.TXT", or into
+ * "file.txt" as its case flags say
+ */
 static void get_entry_name(const uint8_t *entry, char *name) {
+    bool is_lower_name = ((entry[ENTRY_CASE] & CASE_LOWER_NAME) != 0);
+    bool is_lower_extension = ((entry[ENTRY_CASE] & CASE_LOWER_EXTENSION) != 0);
     int length = 0;
     for (int i = 0; (i < ENTRY_NAME_LENGTH) && (entry[i] != ' '); i++) {
-        name[length++] = entry[i];
+        name[length++] = is_lower_name ? to_lower(entry[i]) : entry[i];
     }
     if ((length > 0) && (name[0] == ENTRY_STORED_E5)) {
         name[0] = (char)ENTRY_DELETED;
@@ -455,7 +475,7 @@ static void get_entry_name(const uint8_t *entry, char *name) {
     if (entry[ENTRY_NAME_LENGTH] != ' ') {
         name[length++] = '.';
         for (int i = ENTRY_NAME_LENGTH; (i < ENTRY_FULL_NAME_LENGTH) && (entry[i] != ' '); i++) {
-            name[length++] = entry[i];
+            name[length++] = is_lower_extension ? to_lower(entry[i]) : entry[i];
         }
     }
     name[length] = '\0';
@@ -477,6 +497,22 @@ static uint32_t get_entry_modified(const uint8_t *entry) {
         return 0;               // No date, or not one time_t can hold (after 2105)
     }
     return timegm(&modified);
+}
+
+/* The time now in FAT's format, or false if the clock is not set (or before 1980, where FAT dates start) */
+static bool get_fat_time(uint16_t *fat_date, uint16_t *fat_time) {
+    time_t now = k_time();
+    if (now == 0) {
+        return false;
+    }
+    struct tm date;
+    gmtime_r(&now, &date);
+    if (date.tm_year < 80) {
+        return false;
+    }
+    *fat_time = (date.tm_hour << 11) | (date.tm_min << 5) | (date.tm_sec / 2U);
+    *fat_date = ((date.tm_year - 80) << 9) | ((date.tm_mon + 1) << 5) | date.tm_mday;
+    return true;
 }
 
 static bool is_directory_entry(const uint8_t *entry) {
@@ -771,7 +807,8 @@ static int finish_writing(Fat16File *fat_file) {
         return result;
     }
 
-    // The directory entry: size, first cluster, and the time if the clock is set
+    // The directory entry: size, first cluster, and the time if the clock is set. If
+    // not, the date stays as it was: a real one is better than 1980 (EARLIEST_DATE)
     result = load_sector(volume, fat_file->entry_sector);
     if (result < 0) {
         return result;
@@ -779,16 +816,11 @@ static int finish_writing(Fat16File *fat_file) {
     uint8_t *entry = &volume->sector[fat_file->entry_offset];
     put_little_endian16(&entry[ENTRY_CLUSTER], fat_file->start_cluster);
     put_little_endian32(&entry[ENTRY_SIZE], fat_file->file.size);
-    time_t now = k_time();
-    if (now != 0) {
-        struct tm date;
-        gmtime_r(&now, &date);
-        if (date.tm_year >= 80) {   // FAT dates start in 1980
-            put_little_endian16(&entry[ENTRY_TIME],
-                                (date.tm_hour << 11) | (date.tm_min << 5) | (date.tm_sec / 2U));
-            put_little_endian16(&entry[ENTRY_DATE],
-                                ((date.tm_year - 80) << 9) | ((date.tm_mon + 1) << 5) | date.tm_mday);
-        }
+    uint16_t fat_date;
+    uint16_t fat_time;
+    if (get_fat_time(&fat_date, &fat_time)) {
+        put_little_endian16(&entry[ENTRY_TIME], fat_time);
+        put_little_endian16(&entry[ENTRY_DATE], fat_date);
     }
     return write_sector(volume, fat_file->entry_sector, volume->sector);
 }
@@ -806,11 +838,40 @@ static int fat16_close(File *file) {
 }
 
 /*
+ * Make the sector with the entry at position of directory the one in
+ * volume->sector, to change the entry there. If *is_changed, the
+ * sector that was there has changes: it is written first, and
+ * *is_changed cleared. So each sector is written once, when the next
+ * entry is in another one; the caller writes the last one. Leaves the
+ * position of directory at position. Returns 0, or a negative error
+ * code. Lock held.
+ */
+static int load_entry(Fat16File *directory, uint32_t position, bool *is_changed) {
+    Fat16Volume *volume = directory->volume;
+    uint32_t sector;
+    directory->file.position = position;
+    int result = locate(directory, &sector);
+    if (result == 0) {
+        return -EIO;            // Past the end: entries are only changed where they were read
+    }
+    if (result < 0) {
+        return result;
+    }
+    if (*is_changed && (sector != volume->sector_number)) {
+        result = write_sector(volume, volume->sector_number, volume->sector);
+        if (result < 0) {
+            return result;
+        }
+        *is_changed = false;
+    }
+    return load_sector(volume, sector);
+}
+
+/*
  * Mark the entries of directory from place->first_position up to and
  * including the 8.3 entry as deleted: its long name parts first, so a
  * crash in between leaves a file without its long name, not parts
- * without a file. Each sector is written once, when all its entries
- * are marked. Returns 0, or a negative error code. Lock held.
+ * without a file. Returns 0, or a negative error code. Lock held.
  */
 static int delete_entries(Fat16File *directory, const EntryPlace *place) {
     Fat16Volume *volume = directory->volume;
@@ -819,35 +880,18 @@ static int delete_entries(Fat16File *directory, const EntryPlace *place) {
     int result = 0;
     for (uint32_t position = place->first_position; position <= place->position;
          position += DIRECTORY_ENTRY_SIZE) {
-        uint32_t sector;
-        directory->file.position = position;
-        result = locate(directory, &sector);
-        if (result == 0) {
-            result = -EIO;      // Not there: next_entry has just read it
-        }
-        if (result < 0) {
-            break;
-        }
-        if (is_changed && (sector != volume->sector_number)) {
-            // On to the next sector: write this one before it is replaced
-            result = write_sector(volume, volume->sector_number, volume->sector);
-            if (result < 0) {
-                break;
-            }
-            is_changed = false;
-        }
-        result = load_sector(volume, sector);
+        result = load_entry(directory, position, &is_changed);
         if (result < 0) {
             break;
         }
         volume->sector[position & (SECTOR_SIZE - 1)] = ENTRY_DELETED;
         is_changed = true;
     }
-    if ((result >= 0) && is_changed) {
+    if ((result == 0) && is_changed) {
         result = write_sector(volume, volume->sector_number, volume->sector);
     }
     directory->file.position = saved_position;
-    return (result < 0) ? result : 0;
+    return result;
 }
 
 /*
@@ -878,6 +922,440 @@ static int fat16_unlink(File *directory, const char *name) {
     return result;
 }
 
+// What make_short_name found
+#define SHORT_NAME_EXACT        0           // The name fits 8.3, with the case flags: no long name needed
+#define SHORT_NAME_CASE         1           // It fits only in upper case: a long name, and the alias is the name
+#define SHORT_NAME_LOSSY        2           // It does not fit: a long name, and an alias "NAME~N"
+
+/* True if c may be in an 8.3 name: letters (kept in upper case), digits and some others */
+static bool is_short_name_character(char c) {
+    if (((c >= 'A') && (c <= 'Z')) || ((c >= 'a') && (c <= 'z')) || ((c >= '0') && (c <= '9'))) {
+        return true;
+    }
+    for (const char *other = "!#$%&'()-@^_`{}~"; *other != '\0'; other++) {
+        if (c == *other) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
+ * True if name can be a long name: printable ASCII only (the long names
+ * read back are ASCII only too), none of the characters Windows
+ * forbids, and not ending with a space or a dot, which Windows drops
+ */
+static bool is_valid_long_name(const char *name) {
+    if (*name == '\0') {
+        return false;
+    }
+    const char *c = name;
+    for (; *c != '\0'; c++) {
+        if ((*c < ' ') || (*c > '~')) {
+            return false;
+        }
+        for (const char *forbidden = "\"*/:<>?\\|"; *forbidden != '\0'; forbidden++) {
+            if (*c == *forbidden) {
+                return false;
+            }
+        }
+    }
+    return (c[-1] != ' ') && (c[-1] != '.');
+}
+
+/*
+ * Copy the characters from start to end into the 8.3 field at field
+ * (size characters, already spaces), in upper case. Spaces and dots are
+ * dropped, other characters an 8.3 name can not have become '_'. The
+ * case of the letters goes into *case_flags, as flag if all are lower
+ * case and with SHORT_NAME_CASE in the result if they are mixed.
+ * Returns SHORT_NAME_EXACT, SHORT_NAME_CASE or SHORT_NAME_LOSSY.
+ */
+static int make_short_name_part(const char *start, const char *end, uint8_t *field, int size,
+                                uint8_t flag, uint8_t *case_flags) {
+    int kind = SHORT_NAME_EXACT;
+    bool has_lower = false;
+    bool has_upper = false;
+    int length = 0;
+    for (const char *c = start; c < end; c++) {
+        if ((*c == ' ') || (*c == '.')) {
+            kind = SHORT_NAME_LOSSY;
+            continue;
+        }
+        if (length == size) {
+            kind = SHORT_NAME_LOSSY;    // Too long: cut short
+            break;
+        }
+        if (!is_short_name_character(*c)) {
+            kind = SHORT_NAME_LOSSY;
+            field[length++] = '_';
+            continue;
+        }
+        has_lower = has_lower || ((*c >= 'a') && (*c <= 'z'));
+        has_upper = has_upper || ((*c >= 'A') && (*c <= 'Z'));
+        field[length++] = to_upper(*c);
+    }
+    if (has_lower && has_upper && (kind == SHORT_NAME_EXACT)) {
+        kind = SHORT_NAME_CASE;
+    } else if (has_lower) {
+        *case_flags |= flag;
+    }
+    return kind;
+}
+
+/*
+ * Make the 8.3 name for name, a valid long name, in entry: the 11 name
+ * bytes, and the case flags if it fits exactly. The extension is what
+ * comes after the last dot, unless the name starts with that dot
+ * (".profile"). Returns SHORT_NAME_EXACT, SHORT_NAME_CASE or
+ * SHORT_NAME_LOSSY: for the last, the name part is only the start of an
+ * alias, see make_unique_alias.
+ */
+static int make_short_name(const char *name, uint8_t *entry) {
+    const char *end = name + kstrlen(name);
+    const char *dot = NULL;
+    for (const char *c = name + 1; c < end; c++) {
+        if (*c == '.') {
+            dot = c;
+        }
+    }
+    for (int i = 0; i < ENTRY_FULL_NAME_LENGTH; i++) {
+        entry[i] = ' ';
+    }
+    uint8_t case_flags = 0;
+    int kind = make_short_name_part(name, (dot != NULL) ? dot : end, entry, ENTRY_NAME_LENGTH,
+                                    CASE_LOWER_NAME, &case_flags);
+    if (dot != NULL) {
+        int extension_kind = make_short_name_part(dot + 1, end, &entry[ENTRY_NAME_LENGTH],
+                                                  ENTRY_FULL_NAME_LENGTH - ENTRY_NAME_LENGTH,
+                                                  CASE_LOWER_EXTENSION, &case_flags);
+        if (extension_kind > kind) {
+            kind = extension_kind;      // The worse of the two
+        }
+    }
+    if (entry[0] == ' ') {
+        entry[0] = '_';                 // Nothing left of the name part (" .txt")
+        kind = SHORT_NAME_LOSSY;
+    }
+    entry[ENTRY_CASE] = (kind == SHORT_NAME_EXACT) ? case_flags : 0;
+    return kind;
+}
+
+/*
+ * Put the start of an alias, base (8 characters, padded with spaces),
+ * with "~number" after it into the name part of entry: "MYLONG~1". The
+ * base is cut short to make room.
+ */
+static void put_alias_number(uint8_t *entry, const uint8_t *base, uint32_t number) {
+    char digits[8];
+    int count = 0;
+    do {
+        digits[count++] = '0' + (char)(number % 10U);
+        number /= 10U;
+    } while (number != 0);
+    int length = 0;
+    while ((length < ENTRY_NAME_LENGTH) && (base[length] != ' ')) {
+        length++;
+    }
+    if (length > (ENTRY_NAME_LENGTH - 1 - count)) {
+        length = ENTRY_NAME_LENGTH - 1 - count;
+    }
+    for (int i = 0; i < length; i++) {
+        entry[i] = base[i];
+    }
+    entry[length++] = '~';
+    while (count > 0) {
+        entry[length++] = digits[--count];
+    }
+    while (length < ENTRY_NAME_LENGTH) {
+        entry[length++] = ' ';
+    }
+}
+
+/*
+ * Turn the 8.3 name in entry into the first alias "NAME~1.EXT",
+ * "NAME~2.EXT"... that no entry in directory has yet. The directory is
+ * read once: the numbers in the aliases already made from the same name
+ * are noted, and the lowest one not used is taken. Returns 0, -ENOSPC
+ * if all are taken, or another negative error code. Lock held.
+ */
+static int make_unique_alias(Fat16File *directory, uint8_t *entry) {
+    uint8_t base[ENTRY_NAME_LENGTH];
+    for (int i = 0; i < ENTRY_NAME_LENGTH; i++) {
+        base[i] = entry[i];
+    }
+    uint8_t used[ALIAS_NUMBERS_NOTED / 8];      // A bit for each number from 1 up: taken
+    for (uint32_t i = 0; i < sizeof(used); i++) {
+        used[i] = 0;
+    }
+    uint32_t highest = 0;       // The highest number taken
+
+    uint8_t raw[DIRECTORY_ENTRY_SIZE];
+    char long_name[FILE_NAME_SIZE];
+    uint32_t first_position;
+    uint32_t saved_position = directory->file.position;
+    int result;
+    directory->file.position = 0;
+    while ((result = next_entry(directory, raw, long_name, &first_position)) == 1) {
+        // The number after the '~', if the name has one...
+        int i = 0;
+        while ((i < ENTRY_NAME_LENGTH) && (raw[i] != '~')) {
+            i++;
+        }
+        uint32_t number = 0;
+        for (i++; (i < ENTRY_NAME_LENGTH) && (raw[i] >= '0') && (raw[i] <= '9'); i++) {
+            number = (number * 10) + (raw[i] - '0');
+        }
+        if ((number == 0) || (number > MAX_ALIAS_NUMBER)) {
+            continue;
+        }
+        // ...is taken if the alias made with it is this name
+        put_alias_number(entry, base, number);
+        i = 0;
+        while ((i < ENTRY_FULL_NAME_LENGTH) && (raw[i] == entry[i])) {
+            i++;
+        }
+        if (i < ENTRY_FULL_NAME_LENGTH) {
+            continue;
+        }
+        if (number <= ALIAS_NUMBERS_NOTED) {
+            used[(number - 1) / 8] |= (uint8_t)(1 << ((number - 1) % 8));
+        }
+        if (number > highest) {
+            highest = number;
+        }
+    }
+    directory->file.position = saved_position;
+    if (result < 0) {
+        return result;
+    }
+
+    // The lowest number not taken, or the one after the highest
+    uint32_t number = 1;
+    while ((number <= ALIAS_NUMBERS_NOTED) && ((used[(number - 1) / 8] & (1 << ((number - 1) % 8))) != 0)) {
+        number++;
+    }
+    if (number > ALIAS_NUMBERS_NOTED) {
+        number = highest + 1;
+    }
+    if (number > MAX_ALIAS_NUMBER) {
+        return -ENOSPC;
+    }
+    put_alias_number(entry, base, number);
+    return 0;
+}
+
+/*
+ * Give directory one more cluster, after read_data has found the end of
+ * its chain (current_cluster is its last cluster). The cluster is
+ * filled with zeros before it is linked: a directory ends at the first
+ * entry that starts with a zero, and a crash must not link one with old
+ * data in it. Returns 0, -ENOSPC for the root directory, whose area has
+ * a fixed size, or when the volume is full, or another negative error
+ * code. Lock held.
+ */
+static int grow_directory(Fat16File *directory) {
+    Fat16Volume *volume = directory->volume;
+    if (directory->start_cluster == 0) {
+        return -ENOSPC;
+    }
+    int cluster = allocate_cluster(volume);
+    if (cluster < 0) {
+        return cluster;
+    }
+    for (uint32_t i = 0; i < SECTOR_SIZE; i++) {
+        volume->sector[i] = 0;
+    }
+    uint32_t first_sector = volume->data_start +
+                            ((uint32_t)(cluster - FIRST_CLUSTER) << (volume->cluster_shift - SECTOR_SHIFT));
+    int result = 0;
+    for (uint32_t i = 0; (result == 0) && (i < volume->sectors_per_cluster); i++) {
+        result = write_sector(volume, first_sector + i, volume->sector);
+    }
+    volume->sector_number = (result == 0) ? (first_sector + volume->sectors_per_cluster - 1) : NO_SECTOR;
+    if (result == 0) {
+        result = set_fat_entry(volume, directory->current_cluster, (uint16_t)cluster);
+    }
+    if (result < 0) {
+        return result;          // The cluster stays marked as used: fsck frees it
+    }
+    directory->current_cluster = (uint16_t)cluster;
+    directory->current_index++;
+    return 0;
+}
+
+/*
+ * Find count free entries in a row in directory, deleted ones or the
+ * ones after the end, and put the position of the first into
+ * *first_position. A full subdirectory grows; the root directory can
+ * not. The position of directory is left as it was. Returns 0, -ENOSPC,
+ * or another negative error code. Lock held.
+ */
+static int find_free_entries(Fat16File *directory, uint32_t count, uint32_t *first_position) {
+    uint8_t entry[DIRECTORY_ENTRY_SIZE];
+    uint32_t saved_position = directory->file.position;
+    uint32_t free_count = 0;    // Free entries in a row, up to here
+    int result;
+    directory->file.position = 0;
+    while (true) {
+        result = read_data(directory, entry, DIRECTORY_ENTRY_SIZE);
+        if (result < 0) {
+            break;
+        }
+        if (result < DIRECTORY_ENTRY_SIZE) {
+            // The end of the root area or the chain: the free ones so far go on in a new cluster
+            result = grow_directory(directory);
+            if (result < 0) {
+                break;
+            }
+            continue;
+        }
+        if ((entry[0] == ENTRY_END) || (entry[0] == ENTRY_DELETED)) {
+            free_count++;
+            if (free_count == count) {
+                *first_position = directory->file.position - (count * DIRECTORY_ENTRY_SIZE);
+                result = 0;
+                break;
+            }
+        } else {
+            free_count = 0;
+        }
+    }
+    directory->file.position = saved_position;
+    return result;
+}
+
+/*
+ * Fill entry (32 bytes) with part sequence (from 1) of the long name
+ * name: 13 characters, then the end mark if there is room, then
+ * padding. The last part has the LONG_NAME_LAST flag.
+ */
+static void make_long_name_part(uint8_t *entry, const char *name, int sequence, bool is_last, uint8_t checksum) {
+    for (int i = 0; i < DIRECTORY_ENTRY_SIZE; i++) {
+        entry[i] = 0;
+    }
+    entry[0] = (uint8_t)(sequence | (is_last ? LONG_NAME_LAST : 0));
+    entry[ENTRY_ATTRIBUTES] = ATTRIBUTE_LONG_NAME;
+    entry[LONG_NAME_CHECKSUM] = checksum;
+    int length = (int)kstrlen(name);
+    for (int i = 0; i < LONG_NAME_PART_LENGTH; i++) {
+        int index = ((sequence - 1) * LONG_NAME_PART_LENGTH) + i;
+        uint16_t character;
+        if (index < length) {
+            character = (uint8_t)name[index];
+        } else if (index == length) {
+            character = LONG_NAME_END;
+        } else {
+            character = LONG_NAME_PADDING;
+        }
+        put_little_endian16(&entry[long_name_offsets[i]], character);
+    }
+}
+
+/*
+ * Write the parts long name parts of name (0: none) and then the 8.3
+ * entry short_entry into directory, from first_position on, where
+ * find_free_entries found room. The parts go first, the last part
+ * first, as they are read; within a sector all at once. Where the 8.3
+ * entry went goes into *sector and *offset. Returns 0, or a negative
+ * error code. Lock held.
+ */
+static int write_entries(Fat16File *directory, uint32_t first_position, const char *name, int parts,
+                         const uint8_t *short_entry, uint32_t *sector, uint16_t *offset) {
+    Fat16Volume *volume = directory->volume;
+    uint32_t saved_position = directory->file.position;
+    uint8_t checksum = short_name_checksum(short_entry);
+    bool is_changed = false;    // volume->sector has entries that are not written yet
+    uint32_t position = first_position;
+    int result = 0;
+    for (int sequence = parts; sequence >= 0; sequence--) {     // 0: the 8.3 entry
+        result = load_entry(directory, position, &is_changed);
+        if (result < 0) {
+            break;
+        }
+        uint8_t *entry = &volume->sector[position & (SECTOR_SIZE - 1)];
+        if (sequence == 0) {
+            for (int i = 0; i < DIRECTORY_ENTRY_SIZE; i++) {
+                entry[i] = short_entry[i];
+            }
+            *sector = volume->sector_number;
+            *offset = position & (SECTOR_SIZE - 1);
+        } else {
+            make_long_name_part(entry, name, sequence, (sequence == parts), checksum);
+        }
+        is_changed = true;
+        position += DIRECTORY_ENTRY_SIZE;
+    }
+    if ((result == 0) && is_changed) {
+        result = write_sector(volume, volume->sector_number, volume->sector);
+    }
+    directory->file.position = saved_position;
+    return result;
+}
+
+/*
+ * Create name in directory as an empty file, and open it. A name that
+ * fits 8.3 gets one entry (with the case flags for "readme.txt"), any
+ * other a long name and an alias. The caller has checked that no entry
+ * has name as either name.
+ */
+static int fat16_create(File *directory, const char *name, File **result) {
+    Fat16File *fat_directory = (Fat16File *)directory;
+    Fat16Volume *volume = fat_directory->volume;
+    if (!is_valid_long_name(name)) {
+        return -EINVAL;
+    }
+    uint8_t entry[DIRECTORY_ENTRY_SIZE];
+    for (int i = 0; i < DIRECTORY_ENTRY_SIZE; i++) {
+        entry[i] = 0;           // Also cluster 0 and size 0: empty
+    }
+    int kind = make_short_name(name, entry);
+    int parts = 0;
+    if (kind != SHORT_NAME_EXACT) {
+        parts = (int)((kstrlen(name) + LONG_NAME_PART_LENGTH - 1) / LONG_NAME_PART_LENGTH);
+    }
+    entry[ENTRY_ATTRIBUTES] = ATTRIBUTE_ARCHIVE;
+    uint16_t fat_date;
+    uint16_t fat_time;
+    if (!get_fat_time(&fat_date, &fat_time)) {
+        fat_date = EARLIEST_DATE;   // A date that is obviously wrong, rather than none
+        fat_time = 0;
+    }
+    put_little_endian16(&entry[ENTRY_CREATED_TIME], fat_time);
+    put_little_endian16(&entry[ENTRY_CREATED_DATE], fat_date);
+    put_little_endian16(&entry[ENTRY_ACCESSED_DATE], fat_date);
+    put_little_endian16(&entry[ENTRY_TIME], fat_time);
+    put_little_endian16(&entry[ENTRY_DATE], fat_date);
+
+    uint32_t first_position = 0;
+    uint32_t entry_sector = 0;
+    uint16_t entry_offset = 0;
+    int status = 0;
+    mutex_lock(&volume->lock);
+    if (kind == SHORT_NAME_LOSSY) {
+        status = make_unique_alias(fat_directory, entry);
+    }
+    if (status == 0) {
+        status = find_free_entries(fat_directory, (uint32_t)parts + 1, &first_position);
+    }
+    if (status == 0) {
+        status = write_entries(fat_directory, first_position, name, parts, entry, &entry_sector, &entry_offset);
+    }
+    mutex_unlock(&volume->lock);
+    if (status < 0) {
+        return status;
+    }
+
+    Fat16File *fat_file = new_file(volume, 0, 0, false);
+    if (fat_file == NULL) {
+        return -ENOMEM;         // The entry is there, empty: as if it was created and closed
+    }
+    fat_file->entry_sector = entry_sector;
+    fat_file->entry_offset = entry_offset;
+    *result = &fat_file->file;
+    return 0;
+}
+
 static const FileOps fat16_file_ops = {
     .read = fat16_read,
     .write = fat16_write,
@@ -885,6 +1363,7 @@ static const FileOps fat16_file_ops = {
     .seek = fat16_seek,
     .read_directory = fat16_read_directory,
     .lookup = fat16_lookup,
+    .create = fat16_create,
     .unlink = fat16_unlink,
     .close = fat16_close
 };

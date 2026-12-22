@@ -60,6 +60,9 @@ int k_open(REG("d1") const char *path, REG("d2") int flags) {
     }
     File *file;
     int result = file_open(path, &file);
+    if ((result == -ENOENT) && ((flags & O_CREAT) != 0)) {
+        result = file_create(path, &file);
+    }
     if (result < 0) {
         return result;
     }

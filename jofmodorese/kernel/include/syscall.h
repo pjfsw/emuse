@@ -72,8 +72,9 @@ INLINE_ASM("\ttrap\t#0");
 #define systasklist(buf, capacity) syscall2(SYS_TASKLIST,(capacity),(buf))
 
 // Write length bytes to fd. Returns the number written, or a negative
-// error code: -EBADF for files, which are read-only for now. On the
-// console '\n' becomes "\r\n", not mixed with other tasks' output.
+// error code: -EBADF if fd is not open for writing, -ENOSPC when the
+// volume is full (after writing what fits). A file grows as needed. On
+// the console '\n' becomes "\r\n", not mixed with other tasks' output.
 #define syswrite(fd, buffer, length) syscall3(SYS_WRITE,(fd),(void *)(buffer),(length))
 
 // Allocate the specified number of bytes. Return 0 upon failure, or a pointer to memory
@@ -127,9 +128,10 @@ INLINE_ASM("\ttrap\t#0");
 
 // Open path: "VOLUME:DIRECTORY/FILE", "/DIRECTORY/FILE" on the current
 // volume, or relative to the current directory (path.h). Names ignore
-// case. flags from fcntl.h: O_RDONLY, O_WRONLY or O_RDWR, and O_TRUNC.
-// The file must exist. Returns the fd, or a negative error code:
-// -ENOENT, -ENOTDIR, -EISDIR, -EROFS, -EMFILE...
+// case. flags from fcntl.h: O_RDONLY, O_WRONLY or O_RDWR, and O_TRUNC
+// and O_CREAT. Without O_CREAT the file must exist. Returns the fd, or
+// a negative error code: -ENOENT, -ENOTDIR, -EISDIR, -EROFS, -EMFILE,
+// -EINVAL for a name the file system can not hold, -ENOSPC...
 #define sysopen(path, flags) syscall3(SYS_OPEN,(int)(path),(void *)0,(flags))
 
 // Close fd. Returns 0, or -EBADF. Files still open are closed when the task exits

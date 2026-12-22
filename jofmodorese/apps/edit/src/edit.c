@@ -186,6 +186,9 @@ static void dataInit(Data *data, char *input_file) {
     } else {
         appendLine(data, "Type some text!");
     }
+    if (data->count == 0) {
+        appendLine(data, "");   // A new or empty file: one empty line to type in
+    }
 }
 
 static int getChar() {
@@ -375,7 +378,7 @@ static void save(Data *data) {
     } else if (result == DOS_ERROR_NOT_SUPPORTED) {
         showStatus(data, "Saving is not possible here");     // The legacy build
     } else if (result == DOS_ERROR_NOT_FOUND) {
-        showStatus(data, "Save failed: file not found (new files come later)");
+        showStatus(data, "Save failed: no such directory");
     } else if (result == DOS_ERROR_NO_SPACE) {
         showStatus(data, "Save failed: disk full");
     } else {

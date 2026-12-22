@@ -17,10 +17,11 @@ void file_descriptors_close_all(Task *task);
 
 /*
  * The SYS_OPEN system call: open path (see path.h) with flags from
- * fcntl.h: O_RDONLY, O_WRONLY or O_RDWR, and O_TRUNC. The file must
- * exist. Returns the fd, -EMFILE if the table is full, -EISDIR for a
- * directory opened for writing, -EROFS for a file that can not be
- * written, or the error from file_open (-ENOENT, -ENOTDIR, ...).
+ * fcntl.h: O_RDONLY, O_WRONLY or O_RDWR, and O_TRUNC and O_CREAT.
+ * Without O_CREAT the file must exist. Returns the fd, -EMFILE if the
+ * table is full, -EISDIR for a directory opened for writing, -EROFS
+ * for a file that can not be written, or the error from file_open or
+ * file_create (-ENOENT, -ENOTDIR, -EINVAL, -ENOSPC...).
  */
 int k_open(REG("d1") const char *path, REG("d2") int flags);
 
