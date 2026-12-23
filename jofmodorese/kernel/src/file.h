@@ -18,6 +18,8 @@ struct File;
 typedef struct {
     // Read up to length bytes at the position. Returns the number read, 0 at the end, or -EISDIR
     int  (*read)(struct File *file, void *buffer, uint32_t length);
+    // The number of bytes read can return now without waiting. Only for files that wait: the console
+    int  (*input_waiting)(struct File *file);
     // Write length bytes at the position. Returns the number written, or a negative error code
     int  (*write)(struct File *file, const void *buffer, uint32_t length);
     // Let the file, just opened, be written: sets writable. Returns 0, or -EBUSY if it is

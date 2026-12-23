@@ -13,6 +13,7 @@ SYS_EXIT    equ 0               ; syscall.h
 SYS_READ    equ 2
 SYS_WRITE   equ 4
 SYS_MALLOC  equ 5
+SYS_INPUT_WAITING equ 25
 
 STDIN       equ 0
 STDOUT      equ 1
@@ -97,10 +98,15 @@ VEC_IN:
 ;
 ; As VEC_IN, but without waiting: C clear if no key is pressed.
 ; For Ctrl-C in a running program, and GET.
-; TODO: the kernel has no call for this yet, so there never is one
 ;____________________________________________________________
 VEC_POLL:
-    moveq #0,d0                 ; Clears C
+    movem.l d1/a0-a1,-(sp)
+    moveq #STDIN,d1
+    moveq #SYS_INPUT_WAITING,d0
+    trap #0
+    movem.l (sp)+,d1/a0-a1
+    tst.l d0                    ; Clears C
+    bgt.s VEC_IN                ; There is a key: this does not wait
     rts
 
 ;____________________________________________________________

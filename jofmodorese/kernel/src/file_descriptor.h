@@ -36,6 +36,13 @@ int k_close(REG("d1") int fd);
  */
 int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length);
 
+/*
+ * The SYS_INPUT_WAITING system call: the number of characters k_read
+ * can return from fd now, without waiting. Returns 0 or more, -EBADF,
+ * or -EINVAL if fd is not the console.
+ */
+int k_input_waiting(REG("d1") int fd);
+
 /* The SYS_WRITE system call: write length bytes to fd. Returns the number written, or -EBADF, -EINVAL */
 int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length);
 

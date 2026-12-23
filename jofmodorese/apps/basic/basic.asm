@@ -7104,6 +7104,10 @@ VEC_CC
     TST.b        ccflag(a3)            ; check [CTRL-C] check flag
     BNE.s        RTS_022            ; exit if [CTRL-C] check inhibited
 
+    SUBQ.b    #1,ccskip(a3)        ; a system call for each BASIC line takes time, so only
+    BNE.s        LAB_FBA0            ; look for a key every 16th check
+    MOVE.b    #16,ccskip(a3)
+
     BSR        VEC_POLL            ; scan input device
     BCC.s        LAB_FBA0            ; exit if buffer empty
 

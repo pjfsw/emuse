@@ -109,6 +109,17 @@ int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
     return file->ops->read(file, buffer, length);
 }
 
+int k_input_waiting(REG("d1") int fd) {
+    File *file = get_file(fd);
+    if (file == NULL) {
+        return -EBADF;
+    }
+    if (file->ops->input_waiting == NULL) {
+        return -EINVAL;
+    }
+    return file->ops->input_waiting(file);
+}
+
 int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length) {
     File *file = get_file(fd);
     if ((file == NULL) || (file->ops->write == NULL) || !file->writable) {

@@ -182,6 +182,8 @@ Nullct    rs.b    1            ; nulls output after each line
 TPos        rs.b    1            ; BASIC terminal position byte
 TWidth    rs.b    1            ; BASIC terminal width byte
 Iclim        rs.b    1            ; input column limit
+ccskip    rs.b    1            ; CTRL-C checks left until the next look for a key, any start value works
+        rs.b    1            ; unused: prg_strt below must be at an even offset
 ccflag    rs.b    1            ; CTRL-C check flag
 ccbyte    rs.b    1            ; CTRL-C last received byte
 ccnull    rs.b    1            ; CTRL-C last received byte 'life' timer

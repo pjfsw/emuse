@@ -32,6 +32,7 @@
 #define SYS_UNLINK  22
 #define SYS_MAKE_DIRECTORY 23
 #define SYS_REMOVE_DIRECTORY 24
+#define SYS_INPUT_WAITING 25
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -171,5 +172,11 @@ INLINE_ASM("\ttrap\t#0");
 // negative error code: -ENOTEMPTY, -ENOENT, -ENOTDIR for a file, -EBUSY
 // if it is open or the root of a volume...
 #define sysremovedirectory(path) syscall1(SYS_REMOVE_DIRECTORY,(int)(path))
+
+// The number of characters sysread can return from fd now, without
+// waiting: 0 if no key has been pressed. For programs that do something
+// while they look for keys. Returns -EBADF, or -EINVAL if fd is not the
+// console.
+#define sysinputwaiting(fd) syscall1(SYS_INPUT_WAITING,(fd))
 
 #endif
