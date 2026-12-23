@@ -105,32 +105,63 @@ void command_process(int argc, char *argv[]) {
 
 
 /*
- * Start the program called name: a path, relative to the current
- * directory unless it has a volume or starts with '/'. If there is no
- * such file, name with ".exe" added is tried. Returns its pid, -ENOENT
- * if there is no such program, or the error from sysrun.
- * Later: look in the directories of a PATH variable too.
+ * Start the program argv[0] in directory: "", or a path that ends with
+ * '/'. If there is no such file, the name with ".exe" added is tried.
+ * Returns its pid, or the error from sysrun: -ENOENT or -EISDIR if there
+ * is no such program.
  */
-static int start_program(char *argv[]) {
-    int pid = sysrun(argv[0], argv);
-    if (pid != -ENOENT) {
-        return pid;             // Started, or there but not a program
-    }
+static int start_program_in(const char *directory, char *argv[]) {
     char path[PATH_SIZE];
-    char *name = argv[0];
-    size_t length = strlen(name);
-    if ((length + 4) >= PATH_SIZE) {
+    if ((strlen(directory) + strlen(argv[0]) + 4) >= PATH_SIZE) {
         return -ENOENT;
     }
-    for (size_t i = 0; i < length; i++) {
-        path[i] = name[i];
+    strncpy(path, directory, PATH_SIZE);
+    strcat(path, argv[0]);
+    int pid = sysrun(path, argv);
+    if ((pid == -ENOENT) || (pid == -EISDIR)) {
+        strcat(path, ".exe");
+        int exe_pid = sysrun(path, argv);
+        if (exe_pid != -ENOENT) {
+            return exe_pid;
+        }
     }
-    path[length] = '\0';
-    const char *ending = ".exe";
-    for (int i = 0; i < 5; i++) {
-        path[length + i] = ending[i];      // With the terminator
+    return pid;
+}
+
+// Where programs are looked for when no path is given, in this order: ""
+// is the current directory. Later: from a PATH variable
+static const char *const program_directories[] = { "", "SD0:bin/" };
+
+#define PROGRAM_DIRECTORY_COUNT (sizeof(program_directories) / sizeof(program_directories[0]))
+
+/* True if name says where the program is: "bin/hello", "SD0:hello" */
+static bool has_path(const char *name) {
+    while ((*name != '\0') && (*name != '/') && (*name != ':')) {
+        name++;
     }
-    return sysrun(path, argv);
+    return *name != '\0';
+}
+
+/*
+ * Start the program argv[0], from program_directories unless it has a
+ * path. Returns its pid, -ENOENT if there is no such program, -EISDIR if
+ * there is only a directory with that name, or the error from sysrun.
+ */
+static int start_program(char *argv[]) {
+    if (has_path(argv[0])) {
+        return start_program_in("", argv);
+    }
+    int result = -ENOENT;
+    for (unsigned int i = 0; i < PROGRAM_DIRECTORY_COUNT; i++) {
+        int pid = start_program_in(program_directories[i], argv);
+        if ((pid != -ENOENT) && (pid != -EISDIR)) {
+            return pid;         // Started, or there but not a program
+        }
+        if (pid == -EISDIR) {
+            result = pid;       // Keep looking: a program may have the same name
+        }
+    }
+    return result;
 }
 
 /* Run the program called name and wait for it. False if there is no such program */

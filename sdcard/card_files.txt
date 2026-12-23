@@ -12,7 +12,7 @@
 # Built by CMake (emuse.sh)
 build/kernel/kernel.exe                 SD0:/KERNEL.EXE
 build/edit/edit_legacy.exe              SD0:/legacy/EDIT.EXE   # For the legacy shell
-build/edit/edit.exe                     SD0:/edit.exe       # The same editor, for the new kernel
+build/edit/edit.exe                     SD0:/bin/edit.exe   # The same editor, for the new kernel
 build/hello/hello.exe                   SD0:/bin/hello.exe  # The first program for the new kernel
 build/basic/basic.exe                   SD0:/bin/basic.exe  # EhBASIC for the new kernel
 
