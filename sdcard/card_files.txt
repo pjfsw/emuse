@@ -14,12 +14,13 @@ build/kernel/kernel.exe                 SD0:/KERNEL.EXE
 build/edit/edit_legacy.exe              SD0:/legacy/EDIT.EXE   # For the legacy shell
 build/edit/edit.exe                     SD0:/edit.exe       # The same editor, for the new kernel
 build/hello/hello.exe                   SD0:/bin/hello.exe  # The first program for the new kernel
+build/basic/basic.exe                   SD0:/bin/basic.exe  # EhBASIC for the new kernel
 
 # Built by hand, from the repository root, with the command after each.
 # SYSTEM.BIN is the boot menu: without it the BIOS can not boot anything
 build/system.bin                        SD0:/SYSTEM.BIN     # tools/asm.sh jofmodorese/boot/system.asm
 build/shell.exe                         SD0:/SHELL.EXE      # tools/hunk.sh jofmodorese/legacy/shell/shell.asm
-build/basic68k.exe                      SD0:/legacy/BASIC68K.EXE   # tools/hunk.sh jofmodorese/apps/ehbasic/basic68k.asm
+build/basic68k.exe                      SD0:/legacy/BASIC68K.EXE   # tools/hunk.sh jofmodorese/legacy/ehbasic/basic68k.asm
 build/blinker.exe                       SD0:/legacy/BLINKER.EXE    # tools/hunk.sh jofmodorese/apps/utils/blinker.asm
 build/hellowld.exe                      SD0:/legacy/HELLOWLD.EXE   # tools/hunk.sh jofmodorese/apps/utils/hellowld.asm
 build/snestest.exe                      SD0:/legacy/SNESTEST.EXE   # tools/hunk.sh jofmodorese/apps/utils/snestest.asm

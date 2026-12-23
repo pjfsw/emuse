@@ -94,3 +94,4 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 add_subdirectory(jofmodorese/apps/edit edit)
 add_subdirectory(jofmodorese/kernel kernel)
 add_subdirectory(jofmodorese/apps/hello hello)
+add_subdirectory(jofmodorese/apps/basic basic)

@@ -11,8 +11,9 @@ The repo itself has three main purposes:
   - jofmodorese/bios/: ROM firmware (read-only storage support, kept stable)
   - jofmodorese/boot/: system.asm, the SYSTEM.BIN loader started by the BIOS (raw image at $1000)
   - jofmodorese/legacy/shell/: the legacy shell (SHELL.EXE, hunk format), frozen
+  - jofmodorese/legacy/ehbasic/: EhBASIC for the legacy shell (BASIC68K.EXE), frozen
   - jofmodorese/kernel/: the new kernel (planned), mainly C
-  - jofmodorese/apps/: applications (edit/ in C, ehbasic/, utils/)
+  - jofmodorese/apps/: applications (edit/ in C, basic/ (EhBASIC for the new kernel), utils/)
 - An emulator of the SBC, written in C and SDL3, located in emu/ (emu/src, emu/include), that mimics
 the hardware as closely as possible. It sets up a pts so that the enduser can communicate with the emulator using a terminal application such as picocom. The MMC is also emulated, and currently a dump of the FAT-16 image used in the hardware is stored in sdcard.bin. When I launch the 
 emulator manually, i use the command line "emuse.sh -m ./sdcard.bin" to attach the SDCard image.
