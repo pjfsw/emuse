@@ -85,30 +85,29 @@ endforeach()
 
 # Objects -> HUNK executable
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/edit.exe
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/edit_legacy.exe
     COMMAND ${VLINK}
             -s
             -bamigahunk
             -L${CMAKE_CURRENT_SOURCE_DIR}/lib
             #-L/opt/vbcc/targets/m68k-linux/lib
             -lvc
-            -o ${CMAKE_CURRENT_BINARY_DIR}/edit.exe
+            -o ${CMAKE_CURRENT_BINARY_DIR}/edit_legacy.exe
             ${OBJECTS}
     DEPENDS ${OBJECTS}
     VERBATIM
 )
 
-add_custom_target(edit ALL
-    DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/edit.exe
+add_custom_target(edit_legacy ALL
+    DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/edit_legacy.exe
 )
 
 # The build for the new kernel, from the same sources: platform_kernel.c
 # instead of asm/, main_kernel.c instead of main_legacy.c, and crt0 and
-# the libc from the program support. edit_kernel.exe here, edit.exe on
-# the card (sdcard/card_files.txt).
+# the libc from the program support.
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../libc/program.cmake)
 
-add_program(edit_kernel
+add_program(edit
     src/main_kernel.c
     src/platform_kernel.c
     src/edit.c
