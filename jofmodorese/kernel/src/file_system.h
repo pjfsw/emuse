@@ -34,8 +34,9 @@ int file_system_mount_all(void);
  * Turn path into an absolute one, "VOLUME:DIRECTORY/FILE", with no
  * ".", "..", doubled or trailing slashes, into result (PATH_SIZE
  * bytes). A path without a volume is taken from the current
- * directory of the current task (see path.h). Does not check that the
- * names exist. Returns 0, -ENOENT for an unknown volume, or
+ * directory of the current task (see path.h). An assign, "BIN:", is
+ * replaced by its directory. Does not check that the names exist.
+ * Returns 0, -ENOENT for an unknown volume, or
  * -ENAMETOOLONG.
  */
 int file_path_normalize(const char *path, char *result);

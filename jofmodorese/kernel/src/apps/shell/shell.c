@@ -106,7 +106,7 @@ void command_process(int argc, char *argv[]) {
 
 /*
  * Start the program argv[0] in directory: "", or a path that ends with
- * '/'. If there is no such file, the name with ".exe" added is tried.
+ * '/' or ':'. If there is no such file, the name with ".exe" added is tried.
  * Returns its pid, or the error from sysrun: -ENOENT or -EISDIR if there
  * is no such program.
  */
@@ -130,7 +130,7 @@ static int start_program_in(const char *directory, char *argv[]) {
 
 // Where programs are looked for when no path is given, in this order: ""
 // is the current directory. Later: from a PATH variable
-static const char *const program_directories[] = { "", "SD0:bin/" };
+static const char *const program_directories[] = { "", "BIN:" };
 
 #define PROGRAM_DIRECTORY_COUNT (sizeof(program_directories) / sizeof(program_directories[0]))
 

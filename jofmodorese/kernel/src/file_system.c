@@ -29,6 +29,19 @@ typedef struct {
 static Volume volumes[MAX_VOLUMES];
 static int volume_count;
 
+// A name that stands for a directory, used as a volume: "BIN:edit.exe"
+typedef struct {
+    const char *name;
+    const char *directory;      // "VOLUME:DIRECTORY", without "." and "..", and not another assign
+} Assign;
+
+// Fixed for now. Later: changed with an assign command
+static const Assign assigns[] = {
+    { "BIN", "SD0:bin" }
+};
+
+#define ASSIGN_COUNT (sizeof(assigns) / sizeof(assigns[0]))
+
 static char to_upper(char c) {
     return ((c >= 'a') && (c <= 'z')) ? (c - 'a' + 'A') : c;
 }
@@ -51,6 +64,25 @@ static Volume *find_volume(const char *name, size_t length) {
         }
     }
     return NULL;
+}
+
+/* The assign called name (length characters, not terminated), or NULL */
+static const Assign *find_assign(const char *name, size_t length) {
+    for (size_t i = 0; i < ASSIGN_COUNT; i++) {
+        if (name_matches(assigns[i].name, name, length)) {
+            return &assigns[i];
+        }
+    }
+    return NULL;
+}
+
+/* The number of characters before the ':' in path, or all if there is none */
+static size_t volume_name_length(const char *path) {
+    size_t length = 0;
+    while ((path[length] != '\0') && (path[length] != ':')) {
+        length++;
+    }
+    return length;
 }
 
 int file_system_mount_all(void) {
@@ -97,32 +129,34 @@ static int append_name(char *path, int length_so_far, const char *name, size_t l
 }
 
 int file_path_normalize(const char *path, char *result) {
-    // Where to start: the volume named in path, or the current directory
-    const char *colon = path;
-    while ((*colon != '\0') && (*colon != ':')) {
-        colon++;
-    }
-    const char *start;          // The volume name to start from
-    size_t start_length;
-    const char *rest;           // Path names after that
-    if (*colon == ':') {
-        start = path;
-        start_length = colon - path;
-        rest = colon + 1;       // "SD0:x" and "SD0:/x" are the same
+    // Where to start: the volume or assign named in path, or the current directory
+    const char *start = path;
+    size_t start_length = volume_name_length(path);
+    const char *rest = path;    // The names to add to that
+    bool from_root = true;      // Start in the root of the volume, not in the directory in start
+    if (path[start_length] == ':') {
+        rest = path + start_length + 1;     // "SD0:x" and "SD0:/x" are the same
     } else {
         start = current->current_directory;
-        start_length = 0;
-        while ((start[start_length] != '\0') && (start[start_length] != ':')) {
-            start_length++;
-        }
+        start_length = volume_name_length(start);
         if (start[start_length] != ':') {
             return -ENOENT;     // No current directory: no volume was mounted
         }
-        rest = path;
+        from_root = (*path == '/');
     }
     Volume *volume = find_volume(start, start_length);
     if (volume == NULL) {
-        return -ENOENT;
+        const Assign *assign = find_assign(start, start_length);
+        if (assign == NULL) {
+            return -ENOENT;
+        }
+        start = assign->directory;
+        start_length = volume_name_length(start);
+        from_root = false;
+        volume = find_volume(start, start_length);
+        if (volume == NULL) {
+            return -ENOENT;     // The assign's volume is not mounted
+        }
     }
 
     // The volume as it is called in the table, so the case is always the same
@@ -132,9 +166,9 @@ int file_path_normalize(const char *path, char *result) {
     }
     result[length++] = ':';
     int root_length = length;
-    if ((*colon != ':') && (*path != '/')) {
-        // Relative: the names of the current directory first. It is
-        // normalized already, so they are copied as they are
+    if (!from_root) {
+        // The names of the current directory or the assign first. They
+        // are normalized already, so they are copied as they are
         for (const char *name = start + start_length + 1; *name != '\0'; name++) {
             result[length++] = *name;
         }
