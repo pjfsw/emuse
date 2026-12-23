@@ -83,7 +83,14 @@ int readSource(
             *value |= (uint32_t)rwFunc->rw(readWriteUserdata, ea->address + 2);
             cycleCount += 4;
         }
+        uint32_t address = ea->address;
         postIncrement(di, registers, ea);
+        if (ea == &di->dst) {
+            // An operand to change, as in ADD D0,(A0)+: writeDest must write it back
+            // to the same address, and not increment or decrement the register again
+            ea->mode = AM_ADDRESS;
+            ea->address = address;
+        }
     }
     return cycleCount;
 }

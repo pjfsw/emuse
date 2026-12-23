@@ -235,6 +235,56 @@ int decodeSubx(
     return eaCycles;
 }
 
+// ABCD: add two bytes with two decimal digits each, and X
+static int executeAbcd(DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata) {
+    uint32_t src;
+    uint32_t dst;
+    int cycleCount = readSource(di, registers, &di->src, rwFunc, readWriteUserdata, &src);
+    if (cycleCount < 0) {
+        return -1;
+    }
+    int destCycleCount = readSource(di, registers, &di->dst, rwFunc, readWriteUserdata, &dst);
+    if (destCycleCount < 0) {
+        return -1;
+    }
+
+    // The low digits first, with a carry of 16 into the high ones
+    uint32_t result = (src & 0x0f) + (dst & 0x0f) + (getFlag(registers, SR_FLAGS_X) ? 1 : 0);
+    if (result > 9) {
+        result += 6;
+    }
+    result += (src & 0xf0) + (dst & 0xf0);
+    bool carry = result > 0x99;
+    if (carry) {
+        result += 0x60;
+    }
+    result &= 0xff;
+    setFlag(registers, SR_FLAGS_C, carry);
+    setFlag(registers, SR_FLAGS_X, carry);
+    if (result != 0) {
+        setFlag(registers, SR_FLAGS_Z, false); // Otherwise unchanged, as for ADDX. N and V are undefined
+    }
+
+    int writeCycleCount = writeDestNoFlags(di, registers, rwFunc, readWriteUserdata, result);
+    if (writeCycleCount < 0) {
+        return -1;
+    }
+    return 2 + cycleCount + destCycleCount + writeCycleCount;
+}
+
+int decodeAbcd(
+    uint16_t opcode, DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata) {
+    di->mnemonic = "ABCD";
+    di->execFunc = executeAbcd;
+    di->size = IS_BYTE;
+    // Dy,Dx or -(Ay),-(Ax)
+    di->src.mode = (opcode & 8) ? AM_ADDRESS_PRE_DEC : AM_DREG;
+    di->src.xn = opcode & 7;
+    di->dst.mode = di->src.mode;
+    di->dst.xn = (opcode >> 9) & 7;
+    return 0;
+}
+
 int decodeAddqSubq(
     uint16_t opcode, DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata) {
     ReadWordFunc readWordFunc = rwFunc->rw;

@@ -240,6 +240,12 @@ static const DecodeRule rules[] = {
     { 0xf000, 0xb000, decodeCmp, IF_MOVE  },  // CMP    
     { 0xf000, 0xd000, decodeAdd, IF_MOVE },
     { 0xf000, 0x9000, decodeSub, IF_MOVE },
+    /* ABCD and EXG, before AND, which matches them too */
+    { 0xf1f8, 0xc100, decodeAbcd, IF_MOVE }, /* Dy,Dx */
+    { 0xf1f8, 0xc108, decodeAbcd, IF_MOVE }, /* -(Ay),-(Ax) */
+    { 0xf1f8, 0xc140, decodeExg, IF_MOVE }, /* Dx,Dy */
+    { 0xf1f8, 0xc148, decodeExg, IF_MOVE }, /* Ax,Ay */
+    { 0xf1f8, 0xc188, decodeExg, IF_MOVE }, /* Dx,Ay */
     { 0xf000, 0xc000, decodeAnd, IF_MOVE },
     { 0xf000, 0x8000, decodeOr, IF_MOVE },
     { 0xf000, 0x1000, decodeMove, IF_MOVE },

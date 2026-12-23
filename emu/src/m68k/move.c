@@ -2,11 +2,31 @@
 #include "sourcedest.h"
 #include "sr.h"
 
+// Work out the address of ea again from the registers as they are now
+static void updateAddress(M68kRegisters *registers, EffectiveAddress *ea) {
+    if ((ea->mode == AM_ADDRESS) || (ea->mode == AM_ADDRESS_POST_INC)) {
+        ea->address = registers->a[ea->xn];
+    } else if (ea->mode == AM_ADDR_DISP) {
+        ea->address = registers->a[ea->xn] + (int32_t)ea->displacement;
+    } else if (ea->mode == AM_ADDR_INDEX) {
+        uint32_t index = ea->addrRegDisp ? registers->a[ea->dispReg] : registers->d[ea->dispReg];
+        if (!ea->longRegDisp) {
+            index = (int32_t)(int16_t)(index & 0xffff);
+        }
+        ea->address = registers->a[ea->xn] + (int32_t)ea->displacement + index;
+    }
+}
+
 static int executeMove(DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata) {
     uint32_t value;
     int cycleCount = readSource(di, registers, &di->src, rwFunc, readWriteUserdata, &value);
     if (cycleCount < 0) {
         return -1;
+    }
+    if ((di->src.mode == AM_ADDRESS_POST_INC) || (di->src.mode == AM_ADDRESS_PRE_DEC)) {
+        // The CPU works out the destination after the read, which may have changed
+        // the register it uses: MOVE.L (SP)+,4(SP)
+        updateAddress(registers, &di->dst);
     }
     if (!isTargetAddressRegister(di)) {
         setFlag(registers, SR_FLAGS_C, 0);
