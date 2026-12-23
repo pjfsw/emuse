@@ -632,6 +632,10 @@ LAB_1359
     CMP.b        #$0D,d0            ; compare with [CR]
     BEQ        LAB_1866            ; do CR/LF exit if [CR]
 
+    cmp.b #$7f,d0                ; [DELETE] is [BACKSPACE], also when the
+    bne.s .not_delete            ; buffer is empty and it is ignored
+    moveq #$08,d0
+.not_delete:
     TST.w        d1                ; set flags on buffer index
     BNE.s        LAB_1374            ; branch if not empty
 
@@ -647,11 +651,6 @@ LAB_1359
 LAB_1374
     CMP.b        #$08,d0            ; compare with [BACKSPACE]
     BEQ.s        LAB_134B            ; go delete last character
-    cmp.b #$7f,d0
-    bne.s .notbackspace
-    move.b #$08,d0
-    bra.s LAB_134B
-.notbackspace:
 LAB_1378
     CMP.w        #(Ibuffe-Ibuffs-1),d1    ; compare character count with max-1
     BCC.s        LAB_138E            ; skip store & do [BELL] if buffer full
