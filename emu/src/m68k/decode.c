@@ -194,7 +194,10 @@ static const DecodeRule rules[] = {
     { 0xf118, 0xe018, decodeRor, IF_MOVE},
     { 0xf118, 0xe118, decodeRol, IF_MOVE},
     { 0xf1c0, 0x41c0, decodeLea, IF_LEA},
-    { 0xf1c0, 0xb108, decodeCmpm, IF_MOVE },  // CMPM
+    /* CMPM (Ay)+,(Ax)+, before EOR, which matches it too */
+    { 0xf1f8, 0xb108, decodeCmpm, IF_MOVE }, /* byte */
+    { 0xf1f8, 0xb148, decodeCmpm, IF_MOVE }, /* word */
+    { 0xf1f8, 0xb188, decodeCmpm, IF_MOVE }, /* long */
     { 0xf1c0, 0xb0c0, decodeCmpa, IF_MOVE }, // CMPA.W
     { 0xf1c0, 0xb1c0, decodeCmpa, IF_MOVE }, // CMPA.L
     // EOR

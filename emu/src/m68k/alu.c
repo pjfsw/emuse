@@ -77,6 +77,26 @@ static int executeCmp(DecodedInstruction *di, M68kRegisters *registers, RwFunc *
     return cycleCount;
 }
 
+// CMPM (Ay)+,(Ax)+
+static int executeCmpm(DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata) {
+    uint32_t src;
+    uint32_t dst;
+    int cycleCount = readSource(di, registers, &di->src, rwFunc, readWriteUserdata, &src);
+    if (cycleCount < 0) {
+        return -1;
+    }
+    // Only now: if Ax is the same register as Ay, it has just been incremented
+    di->dst.address = registers->a[di->dst.xn];
+    int destCycleCount = readSource(di, registers, &di->dst, rwFunc, readWriteUserdata, &dst);
+    if (destCycleCount < 0) {
+        return -1;
+    }
+    bool saveX = getFlag(registers, SR_FLAGS_X); // X is unaffected, as for CMP
+    di->aluFunc(src, dst, di->size, registers);
+    setFlag(registers, SR_FLAGS_X, saveX);
+    return cycleCount + destCycleCount;
+}
+
 static uint32_t aluAnd(uint32_t a, uint32_t b, uint16_t size, M68kRegisters *regs) {
     uint64_t result = (uint64_t)((uint64_t)a & (uint64_t)b);    
     setFlag(regs, SR_FLAGS_V, false);
@@ -312,7 +332,18 @@ int decodeCmpa(
 
 int decodeCmpm(
     uint16_t opcode, DecodedInstruction *di, M68kRegisters *registers, RwFunc *rwFunc, void *readWriteUserdata) {
-    return -1;
+    ReadWordFunc readWordFunc = rwFunc->rw;
+
+    di->execFunc = executeCmpm;
+    uint16_t srcReg = opcode & 7;
+    uint16_t dstReg = (opcode >> 9) & 7;
+    uint16_t size = (opcode >> 6) & 3;
+    di->mnemonic = "CMPM";
+    di->size = size;
+    di->aluFunc = aluSub;
+    int cycles = getEffectiveAddress(registers, AM_ADDRESS_POST_INC, srcReg, size, &di->src, readWordFunc, readWriteUserdata);
+    cycles += getEffectiveAddress(registers, AM_ADDRESS_POST_INC, dstReg, size, &di->dst, readWordFunc, readWriteUserdata);
+    return cycles;
 }
 
 int decodeCmpi(
