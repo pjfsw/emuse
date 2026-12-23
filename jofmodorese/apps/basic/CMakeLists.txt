@@ -11,7 +11,7 @@ add_custom_command(
     COMMAND vasmm68k_mot -quiet -nowarn=2028 -no-opt -nosym -spaces -Fhunkexe
             -I${CMAKE_CURRENT_SOURCE_DIR}
             -o ${executable} ${CMAKE_CURRENT_SOURCE_DIR}/basic.asm
-    DEPENDS basic.asm basic.i platform.asm
+    DEPENDS basic.asm basic.i platform.asm files.asm
     VERBATIM
 )
 add_custom_target(basic ALL DEPENDS ${executable})

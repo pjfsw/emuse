@@ -73,6 +73,7 @@ nobrk        EQU    0                ; null response to INPUT causes a break
     section "CODE",code
 
     INCLUDE    "platform.asm"       ; First: the program starts at the beginning of the section
+    INCLUDE    "files.asm"
 
 
 
@@ -417,6 +418,7 @@ LAB_NFER
 ; do error #d7, then warm start
 
 LAB_XERR
+    BSR        STOP_LOAD            ; if it happened during LOAD, back to the keyboard
     BSR        LAB_1491            ; flush stack & clear continue flag
     BSR        LAB_CRLF            ; print CR/LF
     LEA        LAB_BAER(pc),a1        ; start of error message pointer table
@@ -8628,6 +8630,13 @@ LAB_BAER
     dc.w    LAB_AD-LAB_BAER            ; $2A address
     dc.w    LAB_FO-LAB_BAER            ; $2C format
     dc.w    LAB_NI-LAB_BAER            ; $2E not implemented
+    dc.w    LAB_NOFILE-LAB_BAER        ; $30 file not found
+    dc.w    LAB_INUSE-LAB_BAER         ; $32 file in use
+    dc.w    LAB_FULL-LAB_BAER          ; $34 disk full
+    dc.w    LAB_ISDIR-LAB_BAER         ; $36 is a directory
+    dc.w    LAB_LONG-LAB_BAER          ; $38 line too long
+    dc.w    LAB_EMPTY-LAB_BAER         ; $3A no program
+    dc.w    LAB_FILE-LAB_BAER          ; $3C file
 
 LAB_NF    dc.b    'NEXT without FOR',$00
 LAB_SN    dc.b    'Syntax',$00
@@ -8653,6 +8662,13 @@ LAB_WD    dc.b    'Wrong dimensions',$00
 LAB_AD    dc.b    'Address',$00
 LAB_FO    dc.b    'Format',$00
 LAB_NI  dc.b    'Not implemented',$00
+LAB_NOFILE    dc.b    'File not found',$00
+LAB_INUSE    dc.b    'File in use',$00
+LAB_FULL    dc.b    'Disk full',$00
+LAB_ISDIR    dc.b    'Is a directory',$00
+LAB_LONG    dc.b    'Line too long',$00
+LAB_EMPTY    dc.b    'No program',$00
+LAB_FILE    dc.b    'File',$00
 
 
 ;************************************************************************************

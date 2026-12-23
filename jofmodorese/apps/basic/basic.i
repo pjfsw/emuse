@@ -154,6 +154,16 @@ Hexss        rs.l    2            ; number to hex string start (8 chrs)
 
 BHsend    rs.w    1            ; bin/decimal/hex string end
 
+* for LOAD and SAVE, files.asm
+FILE_BUFFER_SIZE    EQU    512
+file_descriptor    rs.w    1            ; the open file, -1 if there is none
+file_used    rs.w    1            ; characters in file_buffer
+file_index    rs.w    1            ; LOAD: next one to read
+file_column    rs.w    1            ; LOAD: characters read of this line
+file_started    rs.w    1            ; SAVE: 0 until the first character
+file_error    rs.l    1            ; SAVE: 0 or the first error code
+file_buffer    rs.b    FILE_BUFFER_SIZE    ; also for the file name
+
 
 prstk        rs.b    1            ; stacked function index
 

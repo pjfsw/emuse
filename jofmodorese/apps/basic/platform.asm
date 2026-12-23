@@ -2,8 +2,9 @@
 ;
 ; EhBASIC on the new kernel: starting it, reading keys and
 ; printing, with system calls. All that depends on the system is
-; here. Included first in basic.asm, so BASIC_START is where the
-; loader starts the program.
+; here, and LOAD and SAVE in files.asm. Included first in
+; basic.asm, so BASIC_START is where the loader starts the
+; program.
 ;
 ; System calls: number in d0, arguments in d1, a1 and d2, result
 ; in d0. They keep all registers except d0, d1, a0 and a1.
@@ -30,6 +31,7 @@ BASIC_START:
     tst.l d0
     beq.s NO_MEMORY
     move.l d0,a0
+    move.w #-1,file_descriptor(a0)  ; No file open, for STOP_LOAD in files.asm
     move.l #ram_size,d0
     bra LAB_COLD
 
@@ -108,13 +110,3 @@ VEC_POLL:
     tst.l d0                    ; Clears C
     bgt.s VEC_IN                ; There is a key: this does not wait
     rts
-
-;____________________________________________________________
-;
-; LOAD and SAVE
-; TODO: error $2E, "Not implemented", until they are written
-;____________________________________________________________
-VEC_LD:
-VEC_SV:
-    moveq #$2E,d7
-    bra LAB_XERR
