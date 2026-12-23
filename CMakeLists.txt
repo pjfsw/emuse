@@ -91,6 +91,12 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
     BOOT_BIN_PATH="${ASM_BIN}"
 )
 
+# Optimize the emulator, unless a build type (e.g. Debug) is chosen. Only for
+# this target: the 68k code is built by vbcc and vasm, with their own flags
+if(NOT CMAKE_BUILD_TYPE)
+    target_compile_options(${PROJECT_NAME} PRIVATE -O2)
+endif()
+
 add_subdirectory(jofmodorese/apps/edit edit)
 add_subdirectory(jofmodorese/kernel kernel)
 add_subdirectory(jofmodorese/apps/hello hello)

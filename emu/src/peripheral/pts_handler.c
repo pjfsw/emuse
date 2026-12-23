@@ -32,7 +32,7 @@ struct PtsHandler {
 };
 
 static void *read_thread(void *user_data) {
-    struct timespec delay = {.tv_sec = 0, .tv_nsec = 1000};
+    struct timespec delay = {.tv_sec = 0, .tv_nsec = 1000000};
 
     Reader *reader = (Reader*)user_data;
 
@@ -44,21 +44,20 @@ static void *read_thread(void *user_data) {
         }
         reader->headroom = headroom;
 
-        if (reader->rts) {
-            bool buffer_available = headroom > 3;
-            if (buffer_available) {
+        if (reader->rts && headroom > 3) {
+            // Sleep until there is input, but look at rts now and then
+            struct pollfd pfd = {.fd = reader->fdm, .events = POLLIN};
+            if (poll(&pfd, 1, 10) > 0) {
                 int n = read(reader->fdm, &reader->buffer[reader->write_ptr], 1);
                 if (n > 0) {
                     reader->write_ptr++;
-                } 
-            } else {
-                /*fprintf(stderr,
-                    "Buffer not available (read %d, write %d), dropping bytes\n",
-                    reader->read_ptr,
-                    reader->write_ptr);*/
+                } else {
+                    nanosleep(&delay, NULL);
+                }
             }
-        } 
-        nanosleep(&delay, NULL);
+        } else {
+            nanosleep(&delay, NULL);    // Stopped by rts, or the buffer is full
+        }
     }
     return NULL;
 }

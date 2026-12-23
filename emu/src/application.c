@@ -117,6 +117,7 @@ bool appInit(Application *app, Cpu *cpu, Vga *vga, MainTicker mainTicker, void *
     if (!(app->renderer = SDL_CreateRenderer(app->window, NULL))) {
         return false;
     }
+    SDL_SetRenderVSync(app->renderer, 1);
 
     if (!(app->target = textureCreate(app->renderer, app->width, app->height))) {
         return false;
