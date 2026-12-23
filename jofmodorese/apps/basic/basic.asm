@@ -182,6 +182,7 @@ LAB_NOMSG
     LEA        LAB_1274(pc),a0        ; get warm start vector
     MOVE.l    a0,Wrmjpv(a3)        ; set warm start vector
     BSR        LAB_RND            ; initialise
+    BSR        SEED_RANDOM
     TST.l        script_name(a3)
     BNE        RUN_SCRIPT            ; go load and run it
 
@@ -6217,6 +6218,35 @@ Ninc1
 
 ;************************************************************************************
 ;
+; perform RANDOMIZE [n]
+; without n, RND starts somewhere new. with n it starts a fixed series, always the
+; same for the same n. both halves of n are multiplied, so that n and n+1 do not
+; give similar numbers
+
+LAB_RANDOMIZE
+    BEQ        SEED_RANDOM            ; if nothing follows start from the time
+
+    BSR        LAB_EVNM            ; evaluate expression & check is numeric
+    LEA        PRNlword(a3),a0        ; set PRNG pointer
+    BSR        LAB_2778            ; pack FAC1 into (a0)
+    MOVE.l    PRNlword(a3),d0
+    MOVE.l    d0,d1
+    SWAP        d1                ; high word
+    MULU        #$9E37,d0
+    MULU        #$9E37,d1
+    SWAP        d0
+    EOR.l        d1,d0
+    EORI.l    #$332E3232,d0        ; as LAB_RSED, so RANDOMIZE 0 is not zero
+    BNE.s        LAB_RNDSET
+
+    MOVEQ        #1,d0                ; from zero, RND would only give zeros
+LAB_RNDSET
+    MOVE.l    d0,PRNlword(a3)
+    RTS
+
+
+;************************************************************************************
+;
 ; cordic TAN(x) routine, TAN(x) = SIN(x)/COS(x)
 ; x = angle in radians
 
@@ -7789,8 +7819,9 @@ TK_GET        EQU TK_WIDTH+1        ; $A4
 TK_SWAP        EQU TK_GET+1        ; $A5
 TK_BITSET        EQU TK_SWAP+1        ; $A6
 TK_BITCLR        EQU TK_BITSET+1        ; $A7
-TK_EXIT        EQU TK_BITCLR+1        ; $A8, the tokens after it are one more than their comments say
-TK_TAB        EQU TK_EXIT+1
+TK_EXIT        EQU TK_BITCLR+1        ; $A8
+TK_RANDOMIZE    EQU TK_EXIT+1        ; $A9, the tokens after it are two more than their comments say
+TK_TAB        EQU TK_RANDOMIZE+1
 TK_ELSE        EQU TK_TAB+1        ; $A9
 TK_TO            EQU TK_ELSE+1        ; $AA
 TK_FN            EQU TK_TO+1            ; $AB
@@ -8196,6 +8227,7 @@ LAB_CTBL
     dc.w    LAB_BITSET-LAB_CTBL        ; BITSET
     dc.w    LAB_BITCLR-LAB_CTBL        ; BITCLR
     dc.w    LAB_EXIT-LAB_CTBL            ; EXIT
+    dc.w    LAB_RANDOMIZE-LAB_CTBL        ; RANDOMIZE
 
 
 ;************************************************************************************
@@ -8490,6 +8522,8 @@ LAB_KEYT
     dc.w    KEY_BITCLR-TAB_STAR        ; BITCLR
     dc.b    'E',2
     dc.w    KEY_EXIT-TAB_STAR            ; EXIT
+    dc.b    'R',7
+    dc.w    KEY_RANDOMIZE-TAB_STAR        ; RANDOMIZE
     dc.b    'T',2
     dc.w    KEY_TAB-TAB_STAR            ; TAB(
     dc.b    'E',2
@@ -8871,6 +8905,8 @@ KEY_PRINT
     dc.b    'RINT',TK_PRINT            ; PRINT
     dc.b    $00
 TAB_ASCR
+KEY_RANDOMIZE
+    dc.b    'ANDOMIZE',TK_RANDOMIZE        ; RANDOMIZE
 KEY_RAM
     dc.b    'AMBASE',TK_RAM            ; RAMBASE
 KEY_READ

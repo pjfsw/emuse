@@ -33,6 +33,7 @@
 #define SYS_MAKE_DIRECTORY 23
 #define SYS_REMOVE_DIRECTORY 24
 #define SYS_INPUT_WAITING 25
+#define SYS_UPTIME_MILLISECONDS 26
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -178,5 +179,9 @@ INLINE_ASM("\ttrap\t#0");
 // while they look for keys. Returns -EBADF, or -EINVAL if fd is not the
 // console.
 #define sysinputwaiting(fd) syscall1(SYS_INPUT_WAITING,(fd))
+
+// Milliseconds since boot, to measure how long something takes. In steps
+// of a timer tick (6.7 ms), and starts again from 0 after 49 days
+#define sysuptimemilliseconds() ((unsigned int)syscall0(SYS_UPTIME_MILLISECONDS))
 
 #endif

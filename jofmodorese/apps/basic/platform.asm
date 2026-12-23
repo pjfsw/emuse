@@ -15,6 +15,7 @@ SYS_READ    equ 2
 SYS_WRITE   equ 4
 SYS_MALLOC  equ 5
 SYS_INPUT_WAITING equ 25
+SYS_UPTIME_MILLISECONDS equ 26
 
 STDIN       equ 0
 STDOUT      equ 1
@@ -128,4 +129,20 @@ VEC_POLL:
     movem.l (sp)+,d1/a0-a1
     tst.l d0                    ; Clears C
     bgt.s VEC_IN                ; There is a key: this does not wait
+    rts
+
+;____________________________________________________________
+;
+; Start RND somewhere new each time BASIC starts: at the time
+; since boot, which does not need the clock to be set. Multiplied,
+; since times close to each other would give similar numbers.
+;____________________________________________________________
+SEED_RANDOM:
+    moveq #SYS_UPTIME_MILLISECONDS,d0
+    trap #0
+    mulu #$9E37,d0              ; The low 16 bits, 65 seconds, are enough
+    eor.l d0,PRNlword(a3)
+    bne.s .done
+    addq.l #1,PRNlword(a3)      ; From 0, RND would only give zeros
+.done:
     rts

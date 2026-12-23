@@ -42,6 +42,7 @@ const Syscall syscall_table[] = {
     [SYS_UNLINK] = (Syscall)k_unlink,
     [SYS_MAKE_DIRECTORY] = (Syscall)k_make_directory,
     [SYS_REMOVE_DIRECTORY] = (Syscall)k_remove_directory,
-    [SYS_INPUT_WAITING] = (Syscall)k_input_waiting
+    [SYS_INPUT_WAITING] = (Syscall)k_input_waiting,
+    [SYS_UPTIME_MILLISECONDS] = (Syscall)k_uptime_milliseconds
 };
 const uint32_t syscall_count = sizeof(syscall_table) / sizeof(syscall_table[0]);

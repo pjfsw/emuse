@@ -15,6 +15,12 @@ void clock_tick(void);
 /* The SYS_UPTIME system call: seconds since boot */
 uint32_t k_uptime(void);
 
+/*
+ * The SYS_UPTIME_MILLISECONDS system call: milliseconds since boot, in
+ * steps of a timer tick (6.7 ms). Starts again from 0 after 49 days
+ */
+uint32_t k_uptime_milliseconds(void);
+
 /* The SYS_TIME system call: seconds since 1970, or 0 if the time has not been set */
 uint32_t k_time(void);
 

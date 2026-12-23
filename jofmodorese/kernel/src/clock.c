@@ -23,6 +23,14 @@ uint32_t k_uptime(void) {
     return uptime_seconds;      // One 32-bit read: the timer can not change it half way
 }
 
+uint32_t k_uptime_milliseconds(void) {
+    uint16_t sr = irq_save();   // No tick between reading the two
+    uint32_t seconds = uptime_seconds;
+    uint16_t ticks = ticks_this_second;
+    irq_restore(sr);
+    return (seconds * 1000) + ((ticks * 1000UL) / TICK_HZ);
+}
+
 uint32_t k_time(void) {
     uint16_t sr = irq_save();   // offset and is_set together, as set by k_set_time
     uint32_t time = is_set ? (uptime_seconds + offset) : 0;
