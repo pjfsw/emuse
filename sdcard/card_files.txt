@@ -29,6 +29,7 @@ build/snestest.exe                      SD0:/legacy/SNESTEST.EXE   # tools/hunk.
 build/sdcard_tests                      SD0:/test
 
 # Files kept in the repository
+sdcard/resources/games                  SD0:/games
 sdcard/resources/sd1                    SD1:/
 sdcard/resources/sd2                    SD2:/   # The small, nearly full partition: for "disk full"
 
