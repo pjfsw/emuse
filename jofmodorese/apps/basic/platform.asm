@@ -21,10 +21,17 @@ STDOUT      equ 1
 
 ;____________________________________________________________
 ;
-; Allocate BASIC's memory and start it. LAB_COLD expects the
-; address in a0 and the size in d0. It moves sp into that memory.
+; Allocate BASIC's memory and start it. The loader passes argc in
+; d0 and argv in a0: the first argument is a program to run.
+; LAB_COLD expects the address of the memory in a0 and its size in
+; d0. It moves sp into that memory.
 ;____________________________________________________________
 BASIC_START:
+    sub.l a2,a2                 ; No script
+    cmp.l #2,d0
+    blt.s .allocate
+    move.l 4(a0),a2             ; argv[1]
+.allocate:
     move.l #ram_size,d1
     moveq #SYS_MALLOC,d0
     trap #0
@@ -32,8 +39,20 @@ BASIC_START:
     beq.s NO_MEMORY
     move.l d0,a0
     move.w #-1,file_descriptor(a0)  ; No file open, for STOP_LOAD in files.asm
+    move.l a2,script_name(a0)
+    clr.w exit_code(a0)
     move.l #ram_size,d0
     bra LAB_COLD
+
+;____________________________________________________________
+;
+; EXIT: back to the shell, with exit code 0. The kernel frees
+; BASIC's memory
+;____________________________________________________________
+LAB_EXIT:
+    bne LAB_SNER                ; Something after EXIT
+    clr.w exit_code(a3)
+    bra END_SCRIPT
 
 NO_MEMORY:
     moveq #STDOUT,d1

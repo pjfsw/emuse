@@ -3,7 +3,8 @@
 ; SAVE "name" and LOAD "name": programs as text files, the same
 ; text as LIST shows. Both let BASIC do the work: SAVE runs LIST
 ; with the output going to the file, LOAD lets BASIC read its
-; input lines from the file instead of the keyboard.
+; input lines from the file instead of the keyboard. And scripts:
+; programs named on the command line.
 ;____________________________________________________________
 
 SYS_OPEN    equ 10              ; syscall.h
@@ -122,6 +123,7 @@ FLUSH_FILE:
 ;____________________________________________________________
 VEC_LD:
     bsr GET_FILE_NAME
+LOAD_FILE:                      ; The name is in file_buffer
     move.l #OPEN_READ,d2
     bsr OPEN_FILE
     bsr FILL_BUFFER             ; Before NEW: this fails for a directory
@@ -202,7 +204,37 @@ LOAD_CHARACTER:
 .finished:
     bsr CLOSE_FILE
     bsr LAB_1491                ; Flush the stack: this does not return to BASIC's input
-    bra LAB_1274                ; "Ready"
+    tst.l script_name(a3)
+    beq LAB_1274                ; "Ready"
+    moveq #0,d0                 ; Script: RUN without a line number, Z set
+    bra LAB_RUN
+
+;____________________________________________________________
+;
+; "basic name" in the shell: load the program and run it, then go
+; back to the shell instead of to "Ready". The exit code is 1
+; after an error or Ctrl-C.
+;____________________________________________________________
+RUN_SCRIPT:
+    move.l #-1,Clinel(a3)       ; Not in a line, for the error messages
+    move.l script_name(a3),a0
+    lea file_buffer(a3),a1
+    move.w #FILE_BUFFER_SIZE-2,d0
+.copy:
+    move.b (a0)+,(a1)+
+    dbeq d0,.copy
+    clr.b (a1)                  ; If it was too long: then it is not found
+    bra LOAD_FILE
+
+END_SCRIPT:
+    tst.b TPos(a3)
+    beq.s .exit
+    bsr LAB_CRLF                ; The shell's prompt on a line of its own
+.exit:
+    moveq #0,d1
+    move.w exit_code(a3),d1
+    moveq #SYS_EXIT,d0
+    trap #0                     ; Does not return
 
 ;____________________________________________________________
 ;

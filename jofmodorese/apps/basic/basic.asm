@@ -164,6 +164,9 @@ LAB_sizok
 
 
     BSR        LAB_1463            ; do "NEW" and "CLEAR"
+    TST.l        script_name(a3)        ; no start message when running a script
+    BNE.s        LAB_NOMSG
+
     BSR        LAB_CRLF            ; print CR/LF
     MOVE.l    Ememl(a3),d0        ; get end of mem
     SUB.l        Smeml(a3),d0        ; subtract start of mem
@@ -172,12 +175,16 @@ LAB_sizok
     LEA        LAB_SMSG(pc),a0        ; point to start message
     BSR        LAB_18C3            ; print null terminated string from memory
 
+LAB_NOMSG
     LEA        LAB_RSED(pc),a0        ; get pointer to value
     BSR        LAB_UFAC            ; unpack memory (a0) into FAC1
 
     LEA        LAB_1274(pc),a0        ; get warm start vector
     MOVE.l    a0,Wrmjpv(a3)        ; set warm start vector
     BSR        LAB_RND            ; initialise
+    TST.l        script_name(a3)
+    BNE        RUN_SCRIPT            ; go load and run it
+
     JMP        LAB_WARM(a3)        ; go do warm start
 
 
@@ -427,6 +434,7 @@ LAB_XERR
     BSR        LAB_18C3            ; print null terminated string from memory
     LEA        LAB_EMSG(pc),a0        ; point to " Error" message
 LAB_1269
+    MOVE.w    #1,exit_code(a3)        ; for a script: ended by an error or a break
     BSR        LAB_18C3            ; print null terminated string from memory
     MOVE.l    Clinel(a3),d0        ; get current line
     BMI.s        LAB_1274            ; go do warm start if -ve # (was immediate mode)
@@ -437,6 +445,9 @@ LAB_1269
 ; BASIC warm start entry point, wait for Basic command
 
 LAB_1274
+    TST.l        script_name(a3)
+    BNE        END_SCRIPT            ; a script ends here, it has no immediate mode
+
     LEA        LAB_RMSG(pc),a0        ; point to "Ready" message
     BSR        LAB_18C3            ; go do print string
 
@@ -7778,7 +7789,8 @@ TK_GET        EQU TK_WIDTH+1        ; $A4
 TK_SWAP        EQU TK_GET+1        ; $A5
 TK_BITSET        EQU TK_SWAP+1        ; $A6
 TK_BITCLR        EQU TK_BITSET+1        ; $A7
-TK_TAB        EQU TK_BITCLR+1        ; $A8
+TK_EXIT        EQU TK_BITCLR+1        ; $A8, the tokens after it are one more than their comments say
+TK_TAB        EQU TK_EXIT+1
 TK_ELSE        EQU TK_TAB+1        ; $A9
 TK_TO            EQU TK_ELSE+1        ; $AA
 TK_FN            EQU TK_TO+1            ; $AB
@@ -8183,6 +8195,7 @@ LAB_CTBL
     dc.w    LAB_SWAP-LAB_CTBL            ; SWAP
     dc.w    LAB_BITSET-LAB_CTBL        ; BITSET
     dc.w    LAB_BITCLR-LAB_CTBL        ; BITCLR
+    dc.w    LAB_EXIT-LAB_CTBL            ; EXIT
 
 
 ;************************************************************************************
@@ -8475,6 +8488,8 @@ LAB_KEYT
     dc.w    KEY_BITSET-TAB_STAR        ; BITSET
     dc.b    'B',4
     dc.w    KEY_BITCLR-TAB_STAR        ; BITCLR
+    dc.b    'E',2
+    dc.w    KEY_EXIT-TAB_STAR            ; EXIT
     dc.b    'T',2
     dc.w    KEY_TAB-TAB_STAR            ; TAB(
     dc.b    'E',2
@@ -8763,6 +8778,8 @@ KEY_END
     dc.b    'ND',TK_END                ; END
 KEY_EOR
     dc.b    'OR',TK_EOR                ; EOR
+KEY_EXIT
+    dc.b    'XIT',TK_EXIT            ; EXIT
 KEY_EXP
     dc.b    'XP(',TK_EXP            ; EXP(
     dc.b    $00

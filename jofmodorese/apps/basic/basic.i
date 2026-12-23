@@ -164,6 +164,10 @@ file_started    rs.w    1            ; SAVE: 0 until the first character
 file_error    rs.l    1            ; SAVE: 0 or the first error code
 file_buffer    rs.b    FILE_BUFFER_SIZE    ; also for the file name
 
+* for running a program from the command line, files.asm
+script_name    rs.l    1            ; its file name, 0 if BASIC was started without one
+exit_code    rs.w    1            ; for the shell, 0 or 1
+
 
 prstk        rs.b    1            ; stacked function index
 
