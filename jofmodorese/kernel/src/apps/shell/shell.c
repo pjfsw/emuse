@@ -27,6 +27,7 @@ typedef struct {
 } CommandLine;
 
 static CommandLine global_cmd_line;
+static char previous_line[LINE_LENGTH]; // The last command, for Up in the line editor
 
 // The built-in commands. A new command is a file of its own, a
 // prototype in commands.h and a line here.
@@ -266,10 +267,11 @@ int shell_main(void) {
 
     while (true) {
         print_prompt();
-        read_line(line, LINE_LENGTH);
+        read_line(line, previous_line, LINE_LENGTH);
         if (line[0] == '\0') {
             continue;           /* Empty line: just a new prompt */
         }
+        strncpy(previous_line, line, LINE_LENGTH);
         if (!run_command(line, &global_cmd_line)) {
             puts("The command you entered is not known");
         }

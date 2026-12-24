@@ -3,6 +3,7 @@
 #include "types.h"
 #include "syscall.h"
 #include "stdio.h"
+#include "string.h"
 
 // Keys as they come from the terminal
 #define KEY_CONTROL_A   1
@@ -19,6 +20,8 @@
 #define KEY_HOME        0x102
 #define KEY_END         0x103
 #define KEY_DELETE      0x104
+#define KEY_UP          0x105
+#define KEY_DOWN        0x106
 #define KEY_UNKNOWN     0x1FF
 
 /*
@@ -39,6 +42,10 @@ static int read_key(void) {
         number = (number * 10) + (key - '0');
     }
     switch (key) {
+    case 'A':
+        return KEY_UP;
+    case 'B':
+        return KEY_DOWN;
     case 'C':
         return KEY_RIGHT;
     case 'D':
@@ -60,7 +67,7 @@ static int read_key(void) {
         }
         return KEY_UNKNOWN;
     default:
-        return KEY_UNKNOWN;     // Up, Down, F-keys...: not used (yet)
+        return KEY_UNKNOWN;     // F-keys...: not used (yet)
     }
 }
 
@@ -100,10 +107,20 @@ static void redraw_from_cursor(const char *line, int length, int cursor, int spa
     move_left((length - cursor) + spaces);
 }
 
-void read_line(char *line, int size) {
+static void swap_lines(char *line, char *previous, int size) {
+    for (int i = 0; i < size; i++) {
+        char character = line[i];
+        line[i] = previous[i];
+        previous[i] = character;
+    }
+}
+
+void read_line(char *line, char *previous, int size) {
     int length = 0;             // Characters in the line
     int cursor = 0;             // Where the next character goes, 0..length
+    bool on_previous = false;   // Up was pressed: line and previous are swapped
     while (true) {
+        line[length] = '\0';   // Always a string, for swap_lines
         int key = read_key();
         if (key == KEY_ENTER) {
             putchar('\n');
@@ -159,7 +176,20 @@ void read_line(char *line, int size) {
         } else if ((key == KEY_END) || (key == KEY_CONTROL_E)) {
             write_bytes(&line[cursor], length - cursor);
             cursor = length;
+        } else if (((key == KEY_UP) && !on_previous && (previous != NULL) && (previous[0] != '\0')) ||
+                   ((key == KEY_DOWN) && on_previous)) {
+            swap_lines(line, previous, size);
+            on_previous = !on_previous;
+            int old_length = length;
+            length = strlen(line);
+            move_left(cursor);
+            write_bytes(line, length);
+            cursor = length;
+            redraw_from_cursor(line, length, cursor, old_length - length);
         }
+    }
+    if (on_previous && (length == 0)) {
+        swap_lines(line, previous, size);       // Thrown away: Up shows the same line next time
     }
     line[length] = '\0';
 }

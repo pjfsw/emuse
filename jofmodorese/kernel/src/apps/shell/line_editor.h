@@ -8,12 +8,17 @@
  *   Left, Right         move the cursor
  *   Home, End           to the start or the end (also Ctrl-A, Ctrl-E)
  *   Backspace, Delete   delete left of or under the cursor
+ *   Up, Down            to the previous line, and back to this one
  *   Enter               the line is done
  *   Ctrl-C              throw the line away: line is ""
  *
  * Other keys and escape sequences are ignored, as are characters that
  * do not fit.
+ *
+ * previous (also size bytes) is the line that Up shows, or NULL for none.
+ * It is used while editing: the caller puts the line there afterwards, if
+ * it is to be the previous one next time.
  */
-void read_line(char *line, int size);
+void read_line(char *line, char *previous, int size);
 
 #endif
