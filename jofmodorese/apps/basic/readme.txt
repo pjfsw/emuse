@@ -13,10 +13,10 @@ lowercase and variables that different in case only (e.g. "X" and "x")
 are considered distinct. The first three letters of variable names are
 used to determine if the variables are unique.
 
-The RND() function has different behavior from Microsoft-derived
-Basics. You can read the documentation for details, but essentially,
-if you want a series of random numbers you should call RND(0). Most
-programs written for other Basic dialects typically call RND(1).
+RND(1), or any positive number, gives the next random number, as in
+Microsoft-derived Basics (the original EhBASIC restarts the series).
+RND(0) also gives the next one, where Microsoft repeats the last. A
+negative number restarts the series, and so does RANDOMIZE n.
 
 While most Microsoft-derived Basics assume an array size of 10 if you
 don't specify otherwise, you need to explicitly specify the size of

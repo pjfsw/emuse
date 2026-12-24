@@ -1061,6 +1061,21 @@ LAB_FOR
 ;    MOVEQ        #28,d0            ; we need 28 bytes !
 ;    BSR.s        LAB_1212            ; check room on stack for d0 bytes
 
+; if there already is a loop with this variable, one that was left with GOTO, drop it
+; and the loops inside it. else each such loop would leave 28 bytes on the stack
+
+    MOVE.l    Lvarpl(a3),d0        ; get the loop variable pointer
+    LEA        4(sp),a0            ; point past the return address
+LAB_FORS
+    CMP.w        #TK_FOR,(a0)        ; compare with FOR token
+    BNE.s        LAB_FORN            ; branch if no more loops
+
+    LEA        28(a0),a0            ; point past this loop
+    CMP.l        2-28(a0),d0        ; compare its variable pointer
+    BNE.s        LAB_FORS            ; not this one, try the next
+
+    LEA        -4(a0),sp            ; drop it, with room for the return address
+LAB_FORN
     BSR        LAB_SNBS            ; scan for next BASIC statement ([:] or [EOL])
                             ; returns a0 as pointer to [:] or [EOL]
     MOVE.l    a0,(sp)            ; push onto stack (and dump the return address)
@@ -6193,6 +6208,9 @@ LAB_EXAD
 LAB_RND
     TST.b        FAC1_e(a3)            ; get FAC1 exponent
     BEQ.s        NextPRN            ; do next random number if zero
+
+    TST.b        FAC1_s(a3)            ; get FAC1 sign
+    BPL.s        NextPRN            ; and if positive, as in Microsoft BASIC
 
                             ; else get seed into random number store
     LEA        PRNlword(a3),a0        ; set PRNG pointer
