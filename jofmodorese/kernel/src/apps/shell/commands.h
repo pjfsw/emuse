@@ -25,6 +25,8 @@ void command_ls(int argc, char *argv[]);
 /* cat <file...>: print files, one after another */
 void command_cat(int argc, char *argv[]);
 
+void command_cp(int argc, char *argv[]);
+
 /* rm <file...>: remove files */
 void command_rm(int argc, char *argv[]);
 
