@@ -49,6 +49,7 @@ set(C_SOURCES
     src/apps/shell/cat.c
     src/apps/shell/cd.c
     src/apps/shell/cp.c
+    src/apps/shell/echo.c
     src/apps/shell/kill.c
     src/apps/shell/date.c
     src/apps/shell/uptime.c

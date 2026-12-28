@@ -34,6 +34,7 @@ static char previous_line[LINE_LENGTH]; // The last command, for Up in the line 
 static const Command commands[] = {
     { "ps",      command_ps },
     { "memtest", command_memtest },
+    { "echo",    command_echo },
     { "free",    command_free },
     { "process", command_process },
     { "read",    command_read },
