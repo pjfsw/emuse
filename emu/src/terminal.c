@@ -613,10 +613,11 @@ static void continueUpload(Terminal *term) {
     }
 }
 
-void terminalUpdate(Terminal *term) {
+bool terminalUpdate(Terminal *term) {
     if (term->fd < 0) {
-        return;
+        return false;
     }
+    bool changed = false;
     uint8_t buffer[256];
     int n;
     while ((n = read(term->fd, buffer, sizeof(buffer))) > 0) {
@@ -624,8 +625,10 @@ void terminalUpdate(Terminal *term) {
         for (int i = 0; i < n; i++) {
             processByte(term, buffer[i]);
         }
+        changed = true;
     }
     continueUpload(term);
+    return changed;
 }
 
 bool terminalStartUpload(Terminal *term, const char *path) {

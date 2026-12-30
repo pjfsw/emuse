@@ -117,7 +117,6 @@ bool appInit(Application *app, Cpu *cpu, Vga *vga, MainTicker mainTicker, void *
     if (!(app->renderer = SDL_CreateRenderer(app->window, NULL))) {
         return false;
     }
-    SDL_SetRenderVSync(app->renderer, 1);
 
     if (!(app->target = textureCreate(app->renderer, app->width, app->height))) {
         return false;
@@ -562,20 +561,36 @@ static void render(Application* app) {
     }    
     // Swap buffers
     SDL_RenderPresent(app->renderer);
-
-    SDL_Delay(1);
 }
 
+// Drawing is what takes CPU time, so not in every round. But at once when the
+// terminal has new output: waiting for the next frame (or for VSync, which also
+// holds up the keys) makes typing feel slow
+#define FRAME_TIME_NS           (SDL_NS_PER_SECOND / 60)
+#define TERMINAL_FRAME_TIME_NS  (5 * SDL_NS_PER_MS)     // At most this often while it prints a lot
+#define MAX_WAIT_MS             2                       // Then look for output from the terminal
+
 void appRun(Application *app) {
+    uint64_t lastRender = 0;
+    bool terminalChanged = false;
+
     while (app->running) {
         if (app->cpu->crashed && !app->is_stepping) {
             stoppedMode(app);
         }
         handleEvents(app);        
-        terminalUpdate(&app->terminal);
+        if (terminalUpdate(&app->terminal)) {
+            terminalChanged = true;
+        }
         
         // This is where you will eventually call your 68k execution step
         
-        render(app);
+        uint64_t elapsed = SDL_GetTicksNS() - lastRender;
+        if ((elapsed >= FRAME_TIME_NS) || (terminalChanged && (elapsed >= TERMINAL_FRAME_TIME_NS))) {
+            lastRender += elapsed;
+            terminalChanged = false;
+            render(app);
+        }
+        SDL_WaitEventTimeout(NULL, MAX_WAIT_MS);    // Leaves the event for handleEvents
     }
 }

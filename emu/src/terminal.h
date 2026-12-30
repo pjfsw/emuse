@@ -76,8 +76,8 @@ void terminalDetach(Terminal *term);
 
 bool terminalIsAttached(Terminal *term);
 
-// Read and process all bytes available from the pseudo terminal
-void terminalUpdate(Terminal *term);
+// Read and process all bytes available from the pseudo terminal. True if there were any
+bool terminalUpdate(Terminal *term);
 
 // Send bytes to the pseudo terminal (keyboard direction)
 void terminalSend(Terminal *term, const uint8_t *data, int length);
