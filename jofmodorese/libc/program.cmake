@@ -16,11 +16,13 @@ set(PROGRAM_LIBC_SOURCES
     ${PROGRAM_LIBC_DIR}/src/string.c
     ${PROGRAM_LIBC_DIR}/src/stdio.c
     ${PROGRAM_LIBC_DIR}/src/printf.c
+    ${PROGRAM_LIBC_DIR}/src/stdlib.c
     ${PROGRAM_LIBC_DIR}/src/unistd.c
     ${PROGRAM_LIBC_DIR}/src/time.c
 )
 set(PROGRAM_LIBC_ASM
     ${PROGRAM_LIBC_DIR}/arch/m68k/div.asm       # __divs/__divu: 32-bit division, called by vbcc's code
+    ${PROGRAM_LIBC_DIR}/arch/m68k/memory.asm    # memset, memcpy, memmove
 )
 
 function(add_program name)
