@@ -17,4 +17,10 @@ void free(void *address);
 /* As malloc, for count elements of size bytes, filled with zeros */
 void *calloc(size_t count, size_t size);
 
+/* End the program with exit code status, from anywhere in it: as returning status from main. Does not return */
+void exit(int status);
+
+/* The number at the start of s, after spaces and a '+' or '-'. 0 if there is none */
+int atoi(const char *s);
+
 #endif
