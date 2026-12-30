@@ -106,3 +106,24 @@ int feof(FILE *file) {
 int ferror(FILE *file) {
     return file->is_error;
 }
+
+int fseek(FILE *file, long offset, int whence) {
+    if (lseek(file->fd, offset, whence) < 0) {
+        return -1;
+    }
+    file->is_end = false;
+    return 0;
+}
+
+long ftell(FILE *file) {
+    return lseek(file->fd, 0, SEEK_CUR);
+}
+
+void rewind(FILE *file) {
+    fseek(file, 0, SEEK_SET);
+    file->is_error = false;
+}
+
+int fflush(FILE *file) {
+    return 0;                       // Nothing is ever waiting in a buffer
+}

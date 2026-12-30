@@ -247,12 +247,31 @@ static void format_output(Output *output, const char *text, va_list list) {
     }
 }
 
-int vprintf(const char *format, va_list list) {
+/* Print to the file descriptor fd. Returns the number of characters, or -1 */
+static int print_to(int fd, const char *format, va_list list) {
     char buffer[PRINT_BUFFER_SIZE];
-    Output output = { STDOUT_FILENO, buffer, PRINT_BUFFER_SIZE, 0, 0, false };
+    Output output = { fd, buffer, PRINT_BUFFER_SIZE, 0, 0, false };
     format_output(&output, format, list);
     flush(&output);
     return output.failed ? -1 : output.length;
+}
+
+int vprintf(const char *format, va_list list) {
+    return print_to(STDOUT_FILENO, format, list);
+}
+
+int vfprintf(FILE *file, const char *format, va_list list) {
+    int length = print_to(file->fd, format, list);
+    file->is_error |= (length < 0);
+    return length;
+}
+
+int fprintf(FILE *file, const char *format, ...) {
+    va_list list;
+    va_start(list, format);
+    int length = vfprintf(file, format, list);
+    va_end(list);
+    return length;
 }
 
 int printf(const char *format, ...) {

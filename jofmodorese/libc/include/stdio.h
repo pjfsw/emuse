@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <seek.h>             // SEEK_SET, SEEK_CUR and SEEK_END
 
 #define EOF (-1)
 
@@ -46,6 +47,21 @@ size_t fread(void *buffer, size_t size, size_t count, FILE *file);
 /* Write count elements of size bytes. Returns how many whole ones were written: fewer after an error */
 size_t fwrite(const void *buffer, size_t size, size_t count, FILE *file);
 
+/*
+ * Set the position in file to offset, counted from whence: SEEK_SET,
+ * SEEK_CUR or SEEK_END. Returns 0, or -1 with the reason in errno.
+ */
+int fseek(FILE *file, long offset, int whence);
+
+/* The position in file, from the start, or -1 */
+long ftell(FILE *file);
+
+/* Back to the start of file, and forget its errors */
+void rewind(FILE *file);
+
+/* Write what is still in the buffer. There is none, so this does nothing: for programs that expect it */
+int fflush(FILE *file);
+
 /* Not 0 if fread has tried to read past the end of file */
 int feof(FILE *file);
 
@@ -79,6 +95,12 @@ int printf(const char *format, ...);
 
 /* As printf, with the arguments in list (stdarg.h) */
 int vprintf(const char *format, va_list list);
+
+/* As printf, to file: fprintf(stderr, ...) */
+int fprintf(FILE *file, const char *format, ...);
+
+/* As fprintf, with the arguments in list */
+int vfprintf(FILE *file, const char *format, va_list list);
 
 /*
  * As printf, but into buffer: at most size characters with the '\0',

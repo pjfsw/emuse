@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <syscall.h>
+#include <seek.h>             // SEEK_SET, SEEK_CUR and SEEK_END
 
 /* The POSIX names of the standard file descriptors */
 #define STDIN_FILENO    STDIN
@@ -11,11 +12,6 @@
 
 typedef int ssize_t;            /* A byte count, or -1 for an error */
 typedef long off_t;             // A position in a file
-
-// Where lseek counts from
-#define SEEK_SET    0           // The start of the file
-#define SEEK_CUR    1           // The position now
-#define SEEK_END    2           // The end of the file
 
 // All of these return -1 on error, with the reason in errno (errno.h)
 
