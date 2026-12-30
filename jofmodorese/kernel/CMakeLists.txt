@@ -40,7 +40,6 @@ set(C_SOURCES
     src/devices/serial.c
     src/apps/shell/shell.c
     src/apps/shell/output.c
-    src/apps/shell/line_editor.c
     src/apps/shell/ps.c
     src/apps/shell/memtest.c
     src/apps/shell/free.c
@@ -60,6 +59,7 @@ set(C_SOURCES
     ../libc/src/string.c
     ../libc/src/stdio.c
     ../libc/src/printf.c
+    ../libc/src/line_editor.c
     ../libc/src/unistd.c
     ../libc/src/time.c
 )

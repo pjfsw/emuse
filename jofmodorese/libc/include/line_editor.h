@@ -1,5 +1,7 @@
-#ifndef _SHELL_LINE_EDITOR_H
-#define _SHELL_LINE_EDITOR_H
+#ifndef _LINE_EDITOR_H
+#define _LINE_EDITOR_H
+
+#include <stdbool.h>
 
 /*
  * Read a line from the console into line (size bytes, with the
@@ -18,7 +20,9 @@
  * previous (also size bytes) is the line that Up shows, or NULL for none.
  * It is used while editing: the caller puts the line there afterwards, if
  * it is to be the previous one next time.
+ *
+ * Returns true, or false after Ctrl-C.
  */
-void read_line(char *line, char *previous, int size);
+bool read_line(char *line, char *previous, int size);
 
 #endif

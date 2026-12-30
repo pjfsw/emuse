@@ -77,21 +77,11 @@ static void write_bytes(const char *bytes, int count) {
     }
 }
 
-/* Move the cursor on the screen count places left: ESC [ count D */
+/* Move the cursor on the screen count places left */
 static void move_left(int count) {
-    if (count <= 0) {
-        return;
+    if (count > 0) {
+        printf("\x1b[%dD", count);
     }
-    char sequence[8];
-    int length = 0;
-    sequence[length++] = KEY_ESCAPE;
-    sequence[length++] = '[';
-    if (count >= 10) {
-        sequence[length++] = '0' + ((count / 10) % 10);
-    }
-    sequence[length++] = '0' + (count % 10);
-    sequence[length++] = 'D';
-    write_bytes(sequence, length);
 }
 
 /*
@@ -115,10 +105,11 @@ static void swap_lines(char *line, char *previous, int size) {
     }
 }
 
-void read_line(char *line, char *previous, int size) {
+bool read_line(char *line, char *previous, int size) {
     int length = 0;             // Characters in the line
     int cursor = 0;             // Where the next character goes, 0..length
     bool on_previous = false;   // Up was pressed: line and previous are swapped
+    bool is_entered = true;     // Until Ctrl-C
     while (true) {
         line[length] = '\0';   // Always a string, for swap_lines
         int key = read_key();
@@ -129,6 +120,7 @@ void read_line(char *line, char *previous, int size) {
         if (key == KEY_CONTROL_C) {
             write_bytes("^C\n", 3);
             length = 0;
+            is_entered = false;
             break;
         }
         if ((key >= ' ') && (key < KEY_RUBOUT)) {
@@ -192,4 +184,5 @@ void read_line(char *line, char *previous, int size) {
         swap_lines(line, previous, size);       // Thrown away: Up shows the same line next time
     }
     line[length] = '\0';
+    return is_entered;
 }

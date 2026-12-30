@@ -48,6 +48,15 @@ size_t fread(void *buffer, size_t size, size_t count, FILE *file);
 size_t fwrite(const void *buffer, size_t size, size_t count, FILE *file);
 
 /*
+ * Read a line into line, with its newline, at most size bytes with the
+ * '\0'. A longer line is continued by the next call: it has no newline
+ * yet. On the console the line can be edited until Enter, and does not
+ * get longer than fits. Returns line, or NULL at the end of the file,
+ * after an error, or if Ctrl-C was pressed (feof).
+ */
+char *fgets(char *line, int size, FILE *file);
+
+/*
  * Set the position in file to offset, counted from whence: SEEK_SET,
  * SEEK_CUR or SEEK_END. Returns 0, or -1 with the reason in errno.
  */

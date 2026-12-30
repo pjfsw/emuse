@@ -3,6 +3,8 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <syscall.h>
+#include <line_editor.h>
 
 // One for each file descriptor, at its number: so none has to be
 // allocated, and the first three are stdin, stdout and stderr
@@ -126,4 +128,41 @@ void rewind(FILE *file) {
 
 int fflush(FILE *file) {
     return 0;                       // Nothing is ever waiting in a buffer
+}
+
+/* fgets from the console: the user can correct the line until Enter */
+static char *get_console_line(char *line, int size, FILE *file) {
+    if (!read_line(line, NULL, size - 1)) {     // One less: room for the newline
+        file->is_end = true;                    // Ctrl-C: how to stop a program that asks for more
+        return NULL;
+    }
+    strcat(line, "\n");
+    return line;
+}
+
+char *fgets(char *line, int size, FILE *file) {
+    if (size < 2) {
+        errno = EINVAL;             // No room for a character and the '\0'
+        return NULL;
+    }
+    if (sysinputwaiting(file->fd) >= 0) {       // An error if it is not the console
+        return get_console_line(line, size, file);
+    }
+    // Without a buffer: read as much as fits, and go back to just after the newline
+    ssize_t length = read(file->fd, line, size - 1);
+    if (length <= 0) {
+        file->is_end |= (length == 0);
+        file->is_error |= (length < 0);
+        return NULL;
+    }
+    char *newline = memchr(line, '\n', length);
+    if (newline != NULL) {
+        ssize_t used = (newline - line) + 1;
+        if (used < length) {
+            lseek(file->fd, used - length, SEEK_CUR);
+        }
+        length = used;
+    }
+    line[length] = '\0';
+    return line;
 }
