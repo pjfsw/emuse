@@ -5,6 +5,7 @@
 #include "syscall.h"
 #include "errors.h"
 #include "fcntl.h"
+#include "unistd.h"             // SEEK_SET, SEEK_CUR and SEEK_END, from the libc
 
 // Only the task itself uses its files table (and the scheduler, while
 // creating it), so it needs no lock
@@ -145,7 +146,7 @@ int k_read_directory(REG("d1") int fd, REG("a1") DirectoryEntry *entry) {
     return file->ops->read_directory(file, entry);
 }
 
-int k_seek(REG("d1") int fd, REG("d2") uint32_t position) {
+int k_seek(REG("d1") int fd, REG("a1") int whence, REG("d2") int offset) {
     File *file = get_file(fd);
     if (file == NULL) {
         return -EBADF;
@@ -153,5 +154,20 @@ int k_seek(REG("d1") int fd, REG("d2") uint32_t position) {
     if (file->ops->seek == NULL) {
         return -ESPIPE;
     }
-    return file->ops->seek(file, position);
+    uint32_t start;             // What offset counts from
+    if (whence == SEEK_SET) {
+        start = 0;
+    } else if (whence == SEEK_CUR) {
+        start = file->position;
+    } else if (whence == SEEK_END) {
+        start = file->size;
+    } else {
+        return -EINVAL;
+    }
+    // Before the start of the file is an error, and past 2 GB would look like one: both are negative
+    int position = (int)(start + (uint32_t)offset);
+    if (position < 0) {
+        return -EINVAL;
+    }
+    return file->ops->seek(file, (uint32_t)position);
 }

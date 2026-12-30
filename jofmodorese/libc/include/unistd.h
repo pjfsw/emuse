@@ -13,7 +13,7 @@ typedef int ssize_t;            /* A byte count, or -1 for an error */
 typedef long off_t;             // A position in a file
 
 // Where lseek counts from
-#define SEEK_SET    0           // The start of the file: the only one so far
+#define SEEK_SET    0           // The start of the file
 #define SEEK_CUR    1           // The position now
 #define SEEK_END    2           // The end of the file
 
@@ -38,8 +38,9 @@ ssize_t read(int fd, void *buffer, size_t count);
 int close(int fd);
 
 /*
- * Set the position of fd to offset. Only SEEK_SET for now: SEEK_CUR and
- * SEEK_END give EINVAL. Returns the new position.
+ * Set the position of fd to offset, counted from whence: SEEK_SET,
+ * SEEK_CUR or SEEK_END. Returns the new position, from the start, so
+ * lseek(fd, 0, SEEK_END) is the size of the file.
  */
 off_t lseek(int fd, off_t offset, int whence);
 

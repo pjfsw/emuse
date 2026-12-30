@@ -54,10 +54,12 @@ int k_write(REG("d1") int fd, REG("a1") const char *buffer, REG("d2") int length
 int k_read_directory(REG("d1") int fd, REG("a1") DirectoryEntry *entry);
 
 /*
- * The SYS_SEEK system call: set the position of fd, in bytes from the
- * start (directories: only 0, to read them again). Returns the
- * position, or -EBADF, -ESPIPE (the console), -EINVAL.
+ * The SYS_SEEK system call: set the position of fd to offset bytes from
+ * the start (whence SEEK_SET), the position now (SEEK_CUR) or the end
+ * (SEEK_END). Past the end is allowed. Directories: only to 0, to read
+ * them again. Returns the position, or -EBADF, -ESPIPE (the console),
+ * or -EINVAL, also for a position before the start.
  */
-int k_seek(REG("d1") int fd, REG("d2") uint32_t position);
+int k_seek(REG("d1") int fd, REG("a1") int whence, REG("d2") int offset);
 
 #endif

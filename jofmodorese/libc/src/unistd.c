@@ -33,9 +33,5 @@ int close(int fd) {
 }
 
 off_t lseek(int fd, off_t offset, int whence) {
-    if ((whence != SEEK_SET) || (offset < 0)) {
-        errno = EINVAL;         // The kernel only sets absolute positions so far
-        return -1;
-    }
-    return result(sysseek(fd, offset));
+    return result(sysseek(fd, offset, whence));
 }

@@ -148,9 +148,12 @@ INLINE_ASM("\ttrap\t#0");
 // no more, or a negative error code: -ENOTDIR if fd is not a directory.
 #define sysreaddirectory(fd, entry) syscall2(SYS_READ_DIRECTORY,(fd),(void *)(entry))
 
-// Set the position of fd, in bytes from the start (a directory: only 0,
-// to read it again). Returns the position, or a negative error code.
-#define sysseek(fd, position) syscall3(SYS_SEEK,(fd),(void *)0,(position))
+// Set the position of fd to offset bytes from the start (whence
+// SEEK_SET), the position now (SEEK_CUR) or the end (SEEK_END), see
+// unistd.h. A directory: only to 0, to read it again. Returns the
+// position, or a negative error code: sysseek(fd, 0, SEEK_END) is the
+// size of a file.
+#define sysseek(fd, offset, whence) syscall3(SYS_SEEK,(fd),(void *)(whence),(offset))
 
 // Make path the current directory. Tasks started afterwards begin
 // there too. Returns 0, or a negative error code: -ENOENT, -ENOTDIR...
