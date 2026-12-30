@@ -5,34 +5,42 @@
 #include "fcntl.h"
 #include "directory_entry.h"
 #include "errno.h"
+#include "path.h"
 
 #define CP_BUFFER_SIZE 512
-#define DEST_NAME_SIZE 128
 
 static char buffer[CP_BUFFER_SIZE];
 
-static void copy_the_file(int src_fd, char *dest) {
-    int dst_fd = -1;
+static void copy_the_file(int src_fd, char *src, char *dest) {
     int length;
-    while ((length = sysread(src_fd, buffer, CP_BUFFER_SIZE)) > 0) {
+    length = sysread(src_fd, buffer, CP_BUFFER_SIZE);
+    if (length >= 0) {
+        int dst_fd = sysopen(dest, O_WRONLY | O_CREAT | O_TRUNC);
         if (dst_fd < 0) {
-            dst_fd = sysopen(dest, O_WRONLY|O_CREAT|O_TRUNC);
-            if (dst_fd < 0) {
-                print_error(dest, dst_fd);
-                break;
+            print_error(dest, dst_fd);
+            return;
+        }
+        int error = 0;
+        while ((error == 0) && (length > 0)) {
+            int written = syswrite(dst_fd, buffer, length);
+            if (written < 0) {
+                error = written;
+            } else if (written < length) {
+                error = -ENOSPC;
+            } else {
+                length = sysread(src_fd, buffer, CP_BUFFER_SIZE);
             }
         }
-        int written = syswrite(dst_fd, buffer, length);
-        if (written < 0) {
-            sysclose(dst_fd);
-            sysunlink(dest);
-            print_error(dest,dst_fd);
-            dst_fd = -1;
-            break;
+        int closed = sysclose(dst_fd);
+        if (error == 0) {
+            error = (length < 0) ? length : closed;
         }
-    }
-    if (dst_fd >= 0) {
-        sysclose(dst_fd);
+        if (error < 0) {
+            sysunlink(dest);
+            print_error(dest, error);
+        }
+    } else {
+        print_error(src, length);
     }
 }
 
@@ -49,7 +57,8 @@ static int check_target_file(char *file) {
         if (length == -EISDIR) {
             return TARGET_IS_DIR;
         } else {
-            print("Destination file already exists\n");
+            print(file);
+            print(": file exists\n");
             return TARGET_NOT_OK;
         }
     } else if (fd == -ENOENT) {
@@ -72,19 +81,20 @@ static char *basename(char *filename) {
 }
 
 void command_cp(int argc, char *argv[]) {
-    if (argc > 3) {
-        print(argv[0]);
-        print(": too many arguments\n");
+    if (argc != 3) {
+        print("Usage: cp <src file> <dest>\n");
         return;
     }
+
     char *src = argv[1];
     int src_fd = sysopen(src, O_RDONLY);
     if (src_fd < 0) {
         print_error(src, src_fd);
         return;
     }
-    char dest[DEST_NAME_SIZE]; // TODO fix buffer size
-    strncpy(dest, argv[2], DEST_NAME_SIZE);
+    
+    char dest[PATH_SIZE]; 
+    strncpy(dest, argv[2], PATH_SIZE);
     int dest_status = check_target_file(dest);
     if (dest_status == TARGET_IS_DIR) {
         strcat(dest, "/");
@@ -92,9 +102,10 @@ void command_cp(int argc, char *argv[]) {
         dest_status = check_target_file(dest);
     }
     if (dest_status == TARGET_IS_DIR) {
-        print("Target is a directory\n");
+        print(dest);
+        print(": is a directory\n");
     } else if (dest_status == TARGET_OK) {
-        copy_the_file(src_fd, dest);
+        copy_the_file(src_fd, src, dest);
     }
     sysclose(src_fd);
 
