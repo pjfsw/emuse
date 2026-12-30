@@ -47,6 +47,27 @@ static void put_character(Output *output, char c) {
     output->length++;
 }
 
+/* Put length characters of text: as put_character for each, but a whole piece at a time */
+static void put_text(Output *output, const char *text, int length) {
+    output->length += length;
+    while (length > 0) {
+        if ((output->used == output->size) && (output->fd != NO_FILE)) {
+            flush(output);
+        }
+        size_t room = output->size - output->used;
+        if (room == 0) {
+            return;                 // snprintf's buffer is full
+        }
+        int count = ((size_t)length < room) ? length : (int)room;
+        char *to = output->buffer + output->used;
+        output->used += count;
+        length -= count;
+        do {
+            *to++ = *text++;
+        } while (--count != 0);
+    }
+}
+
 static void put_repeated(Output *output, char c, int count) {
     for (int i = 0; i < count; i++) {
         put_character(output, c);
@@ -56,18 +77,19 @@ static void put_repeated(Output *output, char c, int count) {
 /* Put length characters of text, with sign and zeros before it, and spaces around it up to the width */
 static void put_field(Output *output, const Format *format, const char *sign, int zeros,
                       const char *text, int length) {
-    int spaces = format->width - (int)strlen(sign) - zeros - length;
-    if (!format->left) {
+    int sign_length = (*sign != '\0') ? (int)strlen(sign) : 0;
+    int spaces = format->width - sign_length - zeros - length;
+    if ((spaces > 0) && !format->left) {
         put_repeated(output, ' ', spaces);
     }
-    while (*sign != '\0') {
-        put_character(output, *sign++);
+    if (sign_length > 0) {
+        put_text(output, sign, sign_length);
     }
-    put_repeated(output, '0', zeros);
-    for (int i = 0; i < length; i++) {
-        put_character(output, text[i]);
+    if (zeros > 0) {
+        put_repeated(output, '0', zeros);
     }
-    if (format->left) {
+    put_text(output, text, length);
+    if ((spaces > 0) && format->left) {
         put_repeated(output, ' ', spaces);
     }
 }
@@ -77,9 +99,18 @@ static void put_number(Output *output, const Format *format, const char *sign, u
                        unsigned int base, const char *digits) {
     char text[MAX_DIGITS];
     int first = MAX_DIGITS;         // The digits are made from the last one
-    while (value != 0) {
-        text[--first] = digits[value % base];
-        value /= base;
+    while (value > 0xFFFF) {
+        unsigned int quotient = value / base;
+        text[--first] = digits[value - (quotient * base)];
+        value = quotient;
+    }
+    // The rest fits in 16 bits, which the 68000 divides in one instruction
+    unsigned short rest = (unsigned short)value;
+    unsigned short divisor = (unsigned short)base;
+    while (rest != 0) {
+        unsigned short quotient = rest / divisor;
+        text[--first] = digits[(unsigned short)(rest - (unsigned short)(quotient * divisor))];
+        rest = quotient;
     }
     int length = MAX_DIGITS - first;
     int minimum = (format->precision == NO_PRECISION) ? 1 : format->precision;  // 0 is no digits so far
@@ -124,11 +155,15 @@ static int read_number(const char **text) {
 /* All the printf functions: put format, with the arguments in list, into output */
 static void format_output(Output *output, const char *text, va_list list) {
     while (*text != '\0') {
-        if (*text != '%') {
-            put_character(output, *text++);
+        const char *start = text;
+        while ((*text != '%') && (*text != '\0')) {
+            text++;
+        }
+        if (text != start) {
+            put_text(output, start, (int)(text - start));   // The plain text up to the next '%'
             continue;
         }
-        const char *start = text++;
+        text++;
         Format format = { false, false, '\0', 0, NO_PRECISION };
 
         bool is_flag = true;
