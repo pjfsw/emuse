@@ -34,6 +34,7 @@
 #define SYS_REMOVE_DIRECTORY 24
 #define SYS_INPUT_WAITING 25
 #define SYS_UPTIME_MILLISECONDS 26
+#define SYS_RENAME  27
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -173,6 +174,13 @@ INLINE_ASM("\ttrap\t#0");
 // negative error code: -ENOTEMPTY, -ENOENT, -ENOTDIR for a file, -EBUSY
 // if it is open or the root of a volume...
 #define sysremovedirectory(path) syscall1(SYS_REMOVE_DIRECTORY,(int)(path))
+
+// Rename or move the file or directory path to new_path, the whole new
+// path with the name in it, on the same volume. Returns 0, or a negative
+// error code: -ENOENT, -EEXIST if new_path is there already (also if it
+// is a directory), -EXDEV if it is on another volume: copy it instead,
+// -EBUSY if path is open, -EINVAL for a directory moved into itself...
+#define sysrename(path, new_path) syscall2(SYS_RENAME,(int)(path),(void *)(new_path))
 
 // The number of characters sysread can return from fd now, without
 // waiting: 0 if no key has been pressed. For programs that do something

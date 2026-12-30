@@ -56,6 +56,7 @@ static const struct {
     { ENOMEM, "Out of memory" },
     { EBUSY, "Device or resource busy" },
     { EEXIST, "File exists" },
+    { EXDEV, "Invalid cross-device link" },
     { ENOTDIR, "Not a directory" },
     { EISDIR, "Is a directory" },
     { EINVAL, "Invalid argument" },

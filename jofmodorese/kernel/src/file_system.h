@@ -92,6 +92,17 @@ int k_make_directory(REG("d1") const char *path);
 int k_remove_directory(REG("d1") const char *path);
 
 /*
+ * The SYS_RENAME system call: give the file or directory path the path
+ * new_path, on the same volume. Its contents are not copied. Returns 0,
+ * -EEXIST if new_path is there already, -EXDEV if it is on another
+ * volume, -EBUSY if path is open or the root of a volume, -EINVAL for
+ * a directory moved into itself or a name the file system can not
+ * hold, -EROFS if its file system can not rename, or an error from
+ * file_open_parent for either path.
+ */
+int k_rename(REG("d1") const char *path, REG("a1") const char *new_path);
+
+/*
  * The SYS_CHANGE_DIRECTORY system call: make path the current
  * directory of the task. Tasks it starts begin there too. Returns 0,
  * -ENOTDIR, or an error from file_open.

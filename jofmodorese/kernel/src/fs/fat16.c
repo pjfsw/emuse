@@ -7,7 +7,7 @@
 #include "../kstring.h"
 
 // FAT16: reading and writing files, which grow and shrink as needed,
-// creating and removing them and directories, with long names.
+// creating, renaming and removing them and directories, with long names.
 // Everything on disk is little endian, and 16- and 32-bit
 // fields may be at odd addresses, which the 68000 cannot read in one go:
 // fields are put together from bytes.
@@ -23,6 +23,7 @@
 #define MAX_CLUSTERS            65524       // More is FAT32
 #define NO_SECTOR               0xFFFFFFFF  // sector_number when the buffer holds nothing valid
 #define MAX_ALIAS_NUMBER        999999      // The highest N in an alias "NAME~N": 6 digits leave 1 name character
+#define MAX_DIRECTORY_DEPTH     128         // More than a path has room for
 #define ALIAS_NUMBERS_NOTED     256         // Aliases taken that are noted one by one, to reuse the lowest free
 
 // Boot sector fields (the BIOS parameter block)
@@ -1551,6 +1552,121 @@ static int fat16_make_directory(File *directory, const char *name) {
     return (result < 0) ? result : 0;
 }
 
+/* True if name starts with "..", the second entry of every directory but the root */
+static bool is_dot_dot_entry(const uint8_t *entry) {
+    return (entry[0] == '.') && (entry[1] == '.') && (entry[2] == ' ');
+}
+
+/*
+ * Check that the directory that starts at start_cluster is not
+ * directory itself or one it is in, following ".." up to the root:
+ * moved there, it would be cut off from the root. Returns 0, -EINVAL if
+ * it is, or another negative error code. Lock held.
+ */
+static int check_not_inside(Fat16File *directory, uint16_t start_cluster) {
+    Fat16Volume *volume = directory->volume;
+    uint16_t cluster = directory->start_cluster;
+    for (int depth = 0; depth < MAX_DIRECTORY_DEPTH; depth++) {
+        if (cluster == 0) {
+            return 0;           // The root
+        }
+        if (cluster == start_cluster) {
+            return -EINVAL;
+        }
+        if (!is_valid_cluster(volume, cluster)) {
+            return -EIO;
+        }
+        int result = load_sector(volume, cluster_first_sector(volume, cluster));
+        if (result < 0) {
+            return result;
+        }
+        const uint8_t *dot_dot = &volume->sector[DIRECTORY_ENTRY_SIZE];
+        if (!is_dot_dot_entry(dot_dot)) {
+            return -EIO;
+        }
+        cluster = get_little_endian16(&dot_dot[ENTRY_CLUSTER]);
+    }
+    return -EIO;                // Deeper than any path: the directories go in a circle
+}
+
+/* Let ".." of the directory that starts at cluster lead to parent. Returns 0, or a negative error code. Lock held */
+static int set_parent(Fat16File *parent, uint16_t cluster) {
+    Fat16Volume *volume = parent->volume;
+    if (!is_valid_cluster(volume, cluster)) {
+        return -EIO;
+    }
+    uint32_t sector = cluster_first_sector(volume, cluster);
+    int result = load_sector(volume, sector);
+    if (result < 0) {
+        return result;
+    }
+    uint8_t *dot_dot = &volume->sector[DIRECTORY_ENTRY_SIZE];
+    if (!is_dot_dot_entry(dot_dot)) {
+        return -EIO;
+    }
+    put_little_endian16(&dot_dot[ENTRY_CLUSTER], parent->start_cluster);
+    return write_sector(volume, sector, volume->sector);
+}
+
+/*
+ * Give the file or directory name in directory the name new_name in
+ * new_directory, which can be the same directory. Only entries change:
+ * the contents stay in their clusters. The new entry is added before
+ * the old one is deleted: a full disk changes nothing, and a crash in
+ * between leaves the file with both names, never with none.
+ */
+static int fat16_rename(File *directory, const char *name, File *new_directory, const char *new_name) {
+    Fat16File *fat_directory = (Fat16File *)directory;
+    Fat16File *fat_new_directory = (Fat16File *)new_directory;
+    Fat16Volume *volume = fat_directory->volume;
+    if (fat_new_directory->volume != volume) {
+        return -EXDEV;
+    }
+    if (!is_valid_long_name(new_name)) {
+        return -EINVAL;
+    }
+    uint8_t entry[DIRECTORY_ENTRY_SIZE];
+    uint8_t existing[DIRECTORY_ENTRY_SIZE];
+    EntryPlace place;
+    EntryPlace existing_place;
+    uint32_t entry_sector = 0;
+    uint16_t entry_offset = 0;
+
+    mutex_lock(&volume->lock);
+    int result = find_entry(fat_directory, name, entry, &place);
+    if (result == 0) {
+        result = -ENOENT;
+    }
+    bool is_directory = (result == 1) && is_directory_entry(entry);
+    uint16_t start_cluster = get_little_endian16(&entry[ENTRY_CLUSTER]);
+    if (is_directory) {
+        int error = check_not_inside(fat_new_directory, start_cluster);
+        result = (error < 0) ? error : result;
+    }
+    if ((result == 1) && (find_open_file(volume, place.sector, place.offset, NULL) != NULL)) {
+        result = -EBUSY;        // It knows its entry by the place, which changes
+    }
+    if (result == 1) {
+        result = find_entry(fat_new_directory, new_name, existing, &existing_place);
+        if ((result == 1) && (existing_place.sector == place.sector) && (existing_place.offset == place.offset)) {
+            result = 0;         // Itself: "readme" to "README"
+        } else if (result == 1) {
+            result = -EEXIST;
+        }
+    }
+    if (result == 0) {
+        result = add_entry(fat_new_directory, new_name, entry, &entry_sector, &entry_offset);
+    }
+    if ((result == 0) && is_directory && (fat_new_directory->start_cluster != fat_directory->start_cluster)) {
+        result = set_parent(fat_new_directory, start_cluster);
+    }
+    if (result == 0) {
+        result = delete_entries(fat_directory, &place);
+    }
+    mutex_unlock(&volume->lock);
+    return result;
+}
+
 static const FileOps fat16_file_ops = {
     .read = fat16_read,
     .write = fat16_write,
@@ -1563,6 +1679,7 @@ static const FileOps fat16_file_ops = {
     .make_directory = fat16_make_directory,
     .unlink = fat16_unlink,
     .remove_directory = fat16_remove_directory,
+    .rename = fat16_rename,
     .close = fat16_close
 };
 

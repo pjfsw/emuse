@@ -20,6 +20,7 @@
 #define ENOMEM  12      // Out of memory
 #define EBUSY   16      // In use: the file is open, or it is the root of a volume
 #define EEXIST  17      // The name is taken: a file or directory is there already
+#define EXDEV   18      // The new name is on another volume: a file can only be copied there
 #define ENOTDIR 20      // Not a directory
 #define EISDIR  21      // Is a directory
 #define EINVAL  22      // Invalid argument

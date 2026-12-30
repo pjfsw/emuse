@@ -32,6 +32,9 @@ void command_cp(int argc, char *argv[]);
 /* rm <file...>: remove files */
 void command_rm(int argc, char *argv[]);
 
+/* rename <file or directory> <new name>: rename it, or move it on the same volume (the new name with its path) */
+void command_rename(int argc, char *argv[]);
+
 /* mkdir <directory...>: create directories */
 void command_mkdir(int argc, char *argv[]);
 

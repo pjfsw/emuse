@@ -46,6 +46,11 @@ typedef struct {
     // Remove the directory name (one path component) from directory. It must be empty.
     // Returns 0, -ENOENT, -ENOTDIR for a file, -ENOTEMPTY, -EBUSY if it is open, or another error
     int  (*remove_directory)(struct File *directory, const char *name);
+    // Give name in directory the name new_name in new_directory, which has the same ops (one path
+    // component each). Returns 0, -ENOENT, -EEXIST if new_name is taken, -EBUSY if it is open, -EXDEV if
+    // the directories are on different volumes, -EINVAL for a name it can not hold or a directory moved
+    // into itself, or another error
+    int  (*rename)(struct File *directory, const char *name, struct File *new_directory, const char *new_name);
     // Finish writes and free the file. Returns 0, or an error from finishing (-EIO).
     // NULL: it is never freed (the console's File, shared by its tasks)
     int  (*close)(struct File *file);

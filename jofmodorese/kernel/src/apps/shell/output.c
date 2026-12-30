@@ -47,6 +47,7 @@ static const struct {
     { ENOMEM, "out of memory" },
     { EBUSY, "in use" },
     { EEXIST, "already exists" },
+    { EXDEV, "on another volume" },
     { ENOTDIR, "not a directory" },
     { EISDIR, "is a directory" },
     { EINVAL, "invalid argument" },

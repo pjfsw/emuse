@@ -374,6 +374,35 @@ int k_remove_directory(REG("d1") const char *path) {
     return result;
 }
 
+int k_rename(REG("d1") const char *path, REG("a1") const char *new_path) {
+    if ((path == NULL) || (new_path == NULL)) {
+        return -EINVAL;
+    }
+    File *directory;
+    File *new_directory;
+    char name[FILE_NAME_SIZE];
+    char new_name[FILE_NAME_SIZE];
+    int result = file_open_parent(path, &directory, name);
+    if (result < 0) {
+        return (result == -EISDIR) ? -EBUSY : result;   // -EISDIR: the root of a volume
+    }
+    result = file_open_parent(new_path, &new_directory, new_name);
+    if (result < 0) {
+        directory->ops->close(directory);
+        return (result == -EISDIR) ? -EEXIST : result;
+    }
+    if (directory->ops != new_directory->ops) {
+        result = -EXDEV;        // Different kinds of file systems
+    } else if (directory->ops->rename == NULL) {
+        result = -EROFS;
+    } else {
+        result = directory->ops->rename(directory, name, new_directory, new_name);
+    }
+    new_directory->ops->close(new_directory);
+    directory->ops->close(directory);
+    return result;
+}
+
 int k_change_directory(REG("d1") const char *path) {
     if (path == NULL) {
         return -EINVAL;
