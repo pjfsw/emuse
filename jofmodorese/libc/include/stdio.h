@@ -3,8 +3,54 @@
 
 #include <stddef.h>
 #include <stdarg.h>
+#include <stdbool.h>
 
 #define EOF (-1)
+
+/*
+ * An open file, as fopen returns it. There is no buffer: each fread and
+ * fwrite is a system call, so read and write in large pieces.
+ */
+typedef struct {
+    int  fd;
+    bool is_error;                  // Reading or writing has failed
+    bool is_end;                    // Reading has reached the end
+} FILE;
+
+#define FOPEN_MAX   8               // Files open at a time, with the first three: as many as the kernel allows
+
+extern FILE __files[FOPEN_MAX];
+
+#define stdin       (&__files[0])
+#define stdout      (&__files[1])
+#define stderr      (&__files[2])
+
+/*
+ * Open the file at path. mode is "r" to read, "w" to write a new file
+ * or replace an old one, "a" to write at the end; with a '+' after it
+ * both read and write. A 'b' is ignored. Returns NULL if it fails, with
+ * the reason in errno.
+ */
+FILE *fopen(const char *path, const char *mode);
+
+/* Close file, finishing writes. Returns 0, or EOF if that failed: then the file may not be complete */
+int fclose(FILE *file);
+
+/*
+ * Read count elements of size bytes into buffer. Returns how many whole
+ * ones were read: fewer at the end of the file (feof) or after an error
+ * (ferror).
+ */
+size_t fread(void *buffer, size_t size, size_t count, FILE *file);
+
+/* Write count elements of size bytes. Returns how many whole ones were written: fewer after an error */
+size_t fwrite(const void *buffer, size_t size, size_t count, FILE *file);
+
+/* Not 0 if fread has tried to read past the end of file */
+int feof(FILE *file);
+
+/* Not 0 if reading or writing file has failed */
+int ferror(FILE *file);
 
 /*
  * Wait for a character from standard input. Enter is read as '\n'.
