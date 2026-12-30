@@ -59,6 +59,7 @@ set(C_SOURCES
     src/apps/shell/rmdir.c
     ../libc/src/string.c
     ../libc/src/stdio.c
+    ../libc/src/printf.c
     ../libc/src/unistd.c
     ../libc/src/time.c
 )

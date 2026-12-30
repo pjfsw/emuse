@@ -15,6 +15,7 @@ set(PROGRAM_INCLUDES
 set(PROGRAM_LIBC_SOURCES
     ${PROGRAM_LIBC_DIR}/src/string.c
     ${PROGRAM_LIBC_DIR}/src/stdio.c
+    ${PROGRAM_LIBC_DIR}/src/printf.c
     ${PROGRAM_LIBC_DIR}/src/unistd.c
     ${PROGRAM_LIBC_DIR}/src/time.c
 )
