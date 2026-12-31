@@ -35,6 +35,7 @@
 #define SYS_INPUT_WAITING 25
 #define SYS_UPTIME_MILLISECONDS 26
 #define SYS_RENAME  27
+#define SYS_READ_RAW 28
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -70,6 +71,11 @@ INLINE_ASM("\ttrap\t#0");
 // console it waits until there is at least one, then returns what is
 // available, and Enter is read as '\n'.
 #define sysread(fd, buffer, length) syscall3(SYS_READ,(fd),(void *)(buffer),(length))
+
+// As sysread, but on the console the bytes come exactly as they were
+// sent: Enter is '\r'. For binary data, such as a file sent over the
+// serial port.
+#define sysreadraw(fd, buffer, length) syscall3(SYS_READ_RAW,(fd),(void *)(buffer),(length))
 
 // Copy information about up to capacity tasks into buf (TaskInfo, see
 // taskinfo.h). Returns the total number of tasks, which can be more

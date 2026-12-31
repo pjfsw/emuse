@@ -96,7 +96,8 @@ int k_close(REG("d1") int fd) {
     return close_file(file);
 }
 
-int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
+/* k_read and k_read_raw, which is the same for files that have no read_raw */
+static int read_file(int fd, char *buffer, int length, bool is_raw) {
     File *file = get_file(fd);
     if ((file == NULL) || (file->ops->read == NULL)) {
         return -EBADF;
@@ -107,7 +108,18 @@ int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
     if (length == 0) {
         return 0;               // Do not wait for nothing
     }
+    if (is_raw && (file->ops->read_raw != NULL)) {
+        return file->ops->read_raw(file, buffer, length);
+    }
     return file->ops->read(file, buffer, length);
+}
+
+int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
+    return read_file(fd, buffer, length, false);
+}
+
+int k_read_raw(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length) {
+    return read_file(fd, buffer, length, true);
 }
 
 int k_input_waiting(REG("d1") int fd) {

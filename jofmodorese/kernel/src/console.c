@@ -14,13 +14,8 @@ void console_input(REG("a0") Console *con, REG("d0") uint8_t c) {
     }
 }
 
-int console_read(Console *con, char *buffer, int length) {
+int console_read_raw(Console *con, char *buffer, int length) {
     int count = input_read(&con->input, (uint8_t *)buffer, length);
-    for (int i = 0; i < count; i++) {
-        if (buffer[i] == '\r') {
-            buffer[i] = '\n';      /* Enter sends '\r', programs see '\n' */
-        }
-    }
     if (con->throttled) {
         uint16_t sr = irq_save();   /* console_input must not throttle in between */
         if (con->throttled && input_count(&con->input) < CONSOLE_UNTHROTTLE) {
@@ -28,6 +23,16 @@ int console_read(Console *con, char *buffer, int length) {
             con->device->ops->unthrottle(con->device);
         }
         irq_restore(sr);
+    }
+    return count;
+}
+
+int console_read(Console *con, char *buffer, int length) {
+    int count = console_read_raw(con, buffer, length);
+    for (int i = 0; i < count; i++) {
+        if (buffer[i] == '\r') {
+            buffer[i] = '\n';      /* Enter sends '\r', programs see '\n' */
+        }
     }
     return count;
 }
@@ -71,6 +76,10 @@ static int console_file_read(File *file, void *buffer, uint32_t length) {
     return console_read(console_of(file), buffer, (int)length);
 }
 
+static int console_file_read_raw(File *file, void *buffer, uint32_t length) {
+    return console_read_raw(console_of(file), buffer, (int)length);
+}
+
 static int console_file_input_waiting(File *file) {
     return input_count(&console_of(file)->input);
 }
@@ -83,6 +92,7 @@ static int console_file_write(File *file, const void *buffer, uint32_t length) {
 // No seek, read_directory or lookup: not supported. No close: never freed
 static const FileOps console_file_ops = {
     .read = console_file_read,
+    .read_raw = console_file_read_raw,
     .input_waiting = console_file_input_waiting,
     .write = console_file_write
 };

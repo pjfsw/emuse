@@ -36,6 +36,9 @@ int k_close(REG("d1") int fd);
  */
 int k_read(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length);
 
+/* The SYS_READ_RAW system call: as k_read, but the console's bytes exactly as they came, for binary data */
+int k_read_raw(REG("d1") int fd, REG("a1") char *buffer, REG("d2") int length);
+
 /*
  * The SYS_INPUT_WAITING system call: the number of characters k_read
  * can return from fd now, without waiting. Returns 0 or more, -EBADF,

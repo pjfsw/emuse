@@ -3,6 +3,8 @@
 #include "scheduler.h"
 #include "irq.h"
 
+#define READ_PART   16          // Characters input_read copies with interrupts off at a time
+
 static bool is_empty(const Input *input) {
     return input->rd == input->wr;
 }
@@ -29,8 +31,22 @@ int input_read(Input *input, uint8_t *buffer, int length) {
             return 0;           // Killed: the task exits on its way back to user mode
         }
     }
-    while (count < length && !is_empty(input)) {
-        buffer[count++] = input->buffer[input->rd++];
+    while ((count < length) && !is_empty(input)) {
+        int part = input_count(input);
+        if (part > (length - count)) {
+            part = length - count;
+        }
+        if (part > READ_PART) {
+            part = READ_PART;
+        }
+        uint8_t rd = input->rd;
+        for (int i = 0; i < part; i++) {
+            *buffer++ = input->buffer[rd++];
+        }
+        input->rd = rd;
+        count += part;
+        irq_restore(sr);        // Let waiting interrupts in: at full speed the UART holds only 1.4 ms of input
+        sr = irq_save();
     }
     irq_restore(sr);
     return count;

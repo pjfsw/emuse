@@ -36,6 +36,9 @@ void console_input(REG("a0") Console *con, REG("d0") uint8_t c);
  */
 int console_read(Console *con, char *buffer, int length);
 
+/* As console_read, but with the bytes exactly as they came: '\r' stays '\r' */
+int console_read_raw(Console *con, char *buffer, int length);
+
 /*
  * Output through the driver, '\n' is sent as "\r\n". The whole buffer
  * goes out before another task's output can start. Only from task
