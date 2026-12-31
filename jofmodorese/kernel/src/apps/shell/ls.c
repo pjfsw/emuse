@@ -6,6 +6,7 @@
 #include "fcntl.h"
 #include "string.h"
 #include "stdio.h"
+#include "unistd.h"
 #include "time.h"
 #include "directory_entry.h"
 
@@ -50,20 +51,15 @@ static void list_directory(const char *path, bool show_hidden) {
 }
 
 void command_ls(int argc, char *argv[]) {
-    // Options first, then the directories
     bool show_hidden = false;
-    int first = 1;
-    for (; (first < argc) && (argv[first][0] == '-'); first++) {
-        if ((argv[first][1] == 'a') && (argv[first][2] == '\0')) {
-            show_hidden = true;
-        } else {
-            print(argv[0]);
-            print(": unknown option ");
-            print(argv[first]);
-            print("\n");
-            return;
+    int option;
+    while ((option = getopt(argc, argv, "a")) != -1) {
+        switch (option) {
+            case 'a': show_hidden = true; break;
+            default: return;        // getopt has printed what is wrong
         }
     }
+    int first = optind;             // The first directory
     if (first == argc) {
         list_directory("", show_hidden);
         return;

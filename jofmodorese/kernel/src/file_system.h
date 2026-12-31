@@ -71,7 +71,7 @@ int file_create(const char *path, File **file);
  * The SYS_UNLINK system call: remove the file at path. Returns 0,
  * -EISDIR for a directory, -EROFS if its file system can not remove
  * files, or an error from file_open (-ENOENT, -ENOTDIR, ...). Returns
- * -EBUSY for a file that is open.
+ * -EBUSY for a file that is open, and -EACCES for a read-only one.
  */
 int k_unlink(REG("d1") const char *path);
 
@@ -95,7 +95,8 @@ int k_remove_directory(REG("d1") const char *path);
  * The SYS_RENAME system call: give the file or directory path the path
  * new_path, on the same volume. Its contents are not copied. Returns 0,
  * -EEXIST if new_path is there already, -EXDEV if it is on another
- * volume, -EBUSY if path is open or the root of a volume, -EINVAL for
+ * volume, -EBUSY if path is open or the root of a volume, -EACCES if it
+ * is a read-only file, -EINVAL for
  * a directory moved into itself or a name the file system can not
  * hold, -EROFS if its file system can not rename, or an error from
  * file_open_parent for either path.

@@ -94,6 +94,7 @@ static const struct {
     { ECHILD, "No child task" },
     { EAGAIN, "Resource temporarily unavailable" },
     { ENOMEM, "Out of memory" },
+    { EACCES, "Permission denied" },
     { EBUSY, "Device or resource busy" },
     { EEXIST, "File exists" },
     { EXDEV, "Invalid cross-device link" },

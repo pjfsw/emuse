@@ -8,6 +8,7 @@
 #include "fcntl.h"
 #include "string.h"
 #include "stdio.h"
+#include "unistd.h"
 #include "path.h"
 #include "directory_entry.h"
 #include "errors.h"
@@ -248,6 +249,7 @@ static bool run_command(char *line, CommandLine *cmd_line) {
     }
     for (unsigned int i = 0; i < COMMAND_COUNT; i++) {
         if (strcmp(commands[i].name, cmd_line->argv[0]) == 0) {
+            optind = 1;             // For getopt: the commands share it, and each has its own options
             commands[i].run(cmd_line->argc, cmd_line->argv);
             return true;
         }

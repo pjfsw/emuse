@@ -20,6 +20,7 @@ set(PROGRAM_LIBC_SOURCES
     ${PROGRAM_LIBC_DIR}/src/printf.c
     ${PROGRAM_LIBC_DIR}/src/stdlib.c
     ${PROGRAM_LIBC_DIR}/src/unistd.c
+    ${PROGRAM_LIBC_DIR}/src/getopt.c
     ${PROGRAM_LIBC_DIR}/src/time.c
 )
 set(PROGRAM_LIBC_ASM

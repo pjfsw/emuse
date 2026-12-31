@@ -45,6 +45,7 @@ static const struct {
     { ENOEXEC, "not a program" },
     { E2BIG, "argument list too long" },
     { ENOMEM, "out of memory" },
+    { EACCES, "read-only file" },
     { EBUSY, "in use" },
     { EEXIST, "already exists" },
     { EXDEV, "on another volume" },

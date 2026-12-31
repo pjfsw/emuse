@@ -144,6 +144,7 @@ INLINE_ASM("\ttrap\t#0");
 // a negative error code: -ENOENT, -ENOTDIR, -EISDIR, -EROFS, -EMFILE,
 // -EINVAL for a name the file system can not hold, -ENOSPC... A file can
 // be open many times for reading, or once for writing: otherwise -EBUSY.
+// A read-only file can not be opened for writing: -EACCES.
 #define sysopen(path, flags) syscall3(SYS_OPEN,(int)(path),(void *)0,(flags))
 
 // Close fd. Returns 0, or -EBADF. Files still open are closed when the task exits
@@ -171,7 +172,8 @@ INLINE_ASM("\ttrap\t#0");
 #define sysgetcurrentdirectory(buffer, size) syscall3(SYS_GET_CURRENT_DIRECTORY,(int)(buffer),(void *)0,(size))
 
 // Remove the file at path. Returns 0, or a negative error code:
-// -ENOENT, -EISDIR for a directory, -EBUSY if it is open, -EROFS...
+// -ENOENT, -EISDIR for a directory, -EBUSY if it is open, -EACCES if it
+// is read-only, -EROFS...
 #define sysunlink(path) syscall1(SYS_UNLINK,(int)(path))
 
 // Create the directory path, empty. Returns 0, or a negative error code:
@@ -188,7 +190,8 @@ INLINE_ASM("\ttrap\t#0");
 // path with the name in it, on the same volume. Returns 0, or a negative
 // error code: -ENOENT, -EEXIST if new_path is there already (also if it
 // is a directory), -EXDEV if it is on another volume: copy it instead,
-// -EBUSY if path is open, -EINVAL for a directory moved into itself...
+// -EBUSY if path is open, -EACCES if it is a read-only file, -EINVAL for
+// a directory moved into itself...
 #define sysrename(path, new_path) syscall2(SYS_RENAME,(int)(path),(void *)(new_path))
 
 // The number of characters sysread can return from fd now, without

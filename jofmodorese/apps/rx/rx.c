@@ -208,14 +208,11 @@ static bool parse_header(void) {
 
 /* Can name be written: is it free, or a file to replace? Checked before the sender starts, to not find out at the end */
 static bool check_name(void) {
-    int error = sysopen(name, O_RDONLY);
-    if (error >= 0) {
-        int fd = error;
-        error = sysread(fd, block, 1);      // -EISDIR for a directory
+    int fd = sysopen(name, O_WRONLY);       // Changes nothing, but fails for a directory or a read-only file
+    if (fd >= 0) {
         sysclose(fd);
-    }
-    if ((error < 0) && (error != -ENOENT)) {
-        failure = strerror(-error);
+    } else if (fd != -ENOENT) {
+        failure = strerror(-fd);
         return false;
     }
     return true;

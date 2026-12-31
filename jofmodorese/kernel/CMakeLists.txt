@@ -61,6 +61,7 @@ set(C_SOURCES
     ../libc/src/printf.c
     ../libc/src/line_editor.c
     ../libc/src/unistd.c
+    ../libc/src/getopt.c
     ../libc/src/time.c
 )
 

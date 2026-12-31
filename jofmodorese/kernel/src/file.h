@@ -24,8 +24,8 @@ typedef struct {
     int  (*input_waiting)(struct File *file);
     // Write length bytes at the position. Returns the number written, or a negative error code
     int  (*write)(struct File *file, const void *buffer, uint32_t length);
-    // Let the file, just opened, be written: sets writable. Returns 0, or -EBUSY if it is
-    // open elsewhere too. Until it is closed, lookup returns -EBUSY for it
+    // Let the file, just opened, be written: sets writable. Returns 0, -EACCES for a
+    // read-only file, or -EBUSY if it is open elsewhere too. Until it is closed, lookup returns -EBUSY for it
     int  (*open_for_writing)(struct File *file);
     // Make the file empty: size and position 0 (sysopen with O_TRUNC)
     int  (*truncate)(struct File *file);
@@ -43,13 +43,13 @@ typedef struct {
     // Returns 0, -EINVAL for a name it can not hold, -ENOSPC, or another error
     int  (*make_directory)(struct File *directory, const char *name);
     // Remove the file name (one path component) from directory, and free its contents.
-    // Returns 0, -ENOENT, -EISDIR for a directory, -EBUSY if it is open, or another error
+    // Returns 0, -ENOENT, -EISDIR for a directory, -EACCES for a read-only file, -EBUSY if it is open, or another error
     int  (*unlink)(struct File *directory, const char *name);
     // Remove the directory name (one path component) from directory. It must be empty.
     // Returns 0, -ENOENT, -ENOTDIR for a file, -ENOTEMPTY, -EBUSY if it is open, or another error
     int  (*remove_directory)(struct File *directory, const char *name);
     // Give name in directory the name new_name in new_directory, which has the same ops (one path
-    // component each). Returns 0, -ENOENT, -EEXIST if new_name is taken, -EBUSY if it is open, -EXDEV if
+    // component each). Returns 0, -ENOENT, -EEXIST if new_name is taken, -EACCES for a read-only file, -EBUSY if it is open, -EXDEV if
     // the directories are on different volumes, -EINVAL for a name it can not hold or a directory moved
     // into itself, or another error
     int  (*rename)(struct File *directory, const char *name, struct File *new_directory, const char *new_name);

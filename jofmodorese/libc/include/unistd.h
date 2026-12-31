@@ -40,4 +40,31 @@ int close(int fd);
  */
 off_t lseek(int fd, off_t offset, int whence);
 
+/*
+ * Get the next option from the arguments of main. options has the
+ * letters allowed, with a ':' after those that take an argument: "ao:"
+ * is for "-a -o file", "-ao file" or "-aofile". Call it until it returns
+ * -1: then argv[optind] is the first argument that is not an option.
+ *
+ *     int option;
+ *     while ((option = getopt(argc, argv, "ao:")) != -1) {
+ *         switch (option) {
+ *             case 'a': show_all = true; break;
+ *             case 'o': name = optarg; break;
+ *             default: return 1;
+ *         }
+ *     }
+ *
+ * Returns the letter, or '?' for an unknown option or a missing
+ * argument, after printing which. With a ':' first in options nothing
+ * is printed, and a missing argument returns ':'. Options come first:
+ * after another argument, or "--", nothing is an option.
+ */
+int getopt(int argc, char *const argv[], const char *options);
+
+extern char *optarg;            // The argument of the option
+extern int optind;              // The next word in argv. Set it to 1 to go through another argv
+extern int opterr;              // Set it to 0 to print nothing
+extern int optopt;              // The letter, also when getopt returns '?' or ':'
+
 #endif

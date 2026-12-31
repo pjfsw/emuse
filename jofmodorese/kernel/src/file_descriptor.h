@@ -20,9 +20,10 @@ void file_descriptors_close_all(Task *task);
  * fcntl.h: O_RDONLY, O_WRONLY or O_RDWR, and O_TRUNC and O_CREAT.
  * Without O_CREAT the file must exist. Returns the fd, -EMFILE if the
  * table is full, -EISDIR for a directory opened for writing, -EROFS
- * for a file that can not be written, -EBUSY if it is open for writing,
- * or to be opened for writing and open at all, or the error from file_open or
- * file_create (-ENOENT, -ENOTDIR, -EINVAL, -ENOSPC...).
+ * for a file that can not be written, -EACCES for a read-only one,
+ * -EBUSY if it is open for writing, or to be opened for writing and
+ * open at all, or the error from file_open or file_create (-ENOENT,
+ * -ENOTDIR, -EINVAL, -ENOSPC...).
  */
 int k_open(REG("d1") const char *path, REG("d2") int flags);
 

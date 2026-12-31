@@ -51,6 +51,7 @@
 #define ENTRY_END               0x00        // First name byte: no more entries after this one
 #define ENTRY_DELETED           0xE5        // First name byte: a deleted entry
 #define ENTRY_STORED_E5         0x05        // First name byte: a name that really starts with 0xE5
+#define ATTRIBUTE_READ_ONLY     0x01        // A file that must not be changed, removed or renamed
 #define ATTRIBUTE_HIDDEN        0x02        // Windows sets it on "System Volume Information"
 #define ATTRIBUTE_VOLUME_LABEL  0x08        // Also set in all long name parts
 #define ATTRIBUTE_DIRECTORY     0x10
@@ -524,6 +525,11 @@ static bool is_directory_entry(const uint8_t *entry) {
     return ((entry[ENTRY_ATTRIBUTES] & ATTRIBUTE_DIRECTORY) != 0);
 }
 
+/* On directories the attribute means nothing: Windows uses it to mark folders with their own icon */
+static bool is_read_only_file(const uint8_t *entry) {
+    return ((entry[ENTRY_ATTRIBUTES] & ATTRIBUTE_READ_ONLY) != 0) && !is_directory_entry(entry);
+}
+
 /* Fill in fat_file as an open file at position 0 */
 static void init_file(Fat16File *fat_file, Fat16Volume *volume, uint16_t start_cluster, uint32_t size,
                       bool is_directory) {
@@ -708,15 +714,19 @@ static int fat16_lookup(File *directory, const char *name, File **result) {
     return status;
 }
 
-/* Let an open file be written, if nobody else has it open */
+/* Let an open file be written, if it is not read-only and nobody else has it open */
 static int fat16_open_for_writing(File *file) {
     Fat16File *fat_file = (Fat16File *)file;
     Fat16Volume *volume = fat_file->volume;
-    int result = 0;
     mutex_lock(&volume->lock);
-    if (find_open_file(volume, fat_file->entry_sector, fat_file->entry_offset, fat_file) != NULL) {
+    int result = load_sector(volume, fat_file->entry_sector);   // Usually there already: lookup has just read it
+    if ((result == 0) && is_read_only_file(&volume->sector[fat_file->entry_offset])) {
+        result = -EACCES;
+    } else if ((result == 0) &&
+               (find_open_file(volume, fat_file->entry_sector, fat_file->entry_offset, fat_file) != NULL)) {
         result = -EBUSY;
-    } else {
+    }
+    if (result == 0) {
         file->writable = true;
     }
     mutex_unlock(&volume->lock);
@@ -979,8 +989,8 @@ static int check_empty(Fat16Volume *volume, uint16_t start_cluster) {
 
 /*
  * Remove name from directory: a directory, which must be empty, if
- * is_directory, otherwise a file. Not while it is open: -EBUSY. Its
- * entries are marked as deleted,
+ * is_directory, otherwise a file. Not while it is open: -EBUSY, and
+ * not a read-only file: -EACCES. Its entries are marked as deleted,
  * and then its clusters freed. In that order, so a crash in between
  * only leaves clusters fsck can free, never an entry pointing at free
  * ones.
@@ -997,6 +1007,8 @@ static int remove_name(File *directory, const char *name, bool is_directory) {
         result = -ENOENT;
     } else if ((result == 1) && (is_directory_entry(raw) != is_directory)) {
         result = is_directory ? -ENOTDIR : -EISDIR;
+    } else if ((result == 1) && is_read_only_file(raw)) {
+        result = -EACCES;
     } else if ((result == 1) && (find_open_file(volume, place.sector, place.offset, NULL) != NULL)) {
         result = -EBUSY;        // Its clusters are in use
     } else if (result == 1) {
@@ -1642,6 +1654,9 @@ static int fat16_rename(File *directory, const char *name, File *new_directory, 
     if (is_directory) {
         int error = check_not_inside(fat_new_directory, start_cluster);
         result = (error < 0) ? error : result;
+    }
+    if ((result == 1) && is_read_only_file(entry)) {
+        result = -EACCES;
     }
     if ((result == 1) && (find_open_file(volume, place.sector, place.offset, NULL) != NULL)) {
         result = -EBUSY;        // It knows its entry by the place, which changes
