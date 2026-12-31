@@ -56,12 +56,14 @@ static int check_target_file(char *file) {
         sysclose(fd);
         if (length == -EISDIR) {
             return TARGET_IS_DIR;
+        } else if (length >= 0) {
+            return TARGET_OK;
         } else {
-            print(file);
-            print(": file exists\n");
+            print_error(file, length);
             return TARGET_NOT_OK;
         }
-    } else if (fd == -ENOENT) {
+    }
+    if (fd == -ENOENT) {
         return TARGET_OK;
     }
     print_error(file, fd);
