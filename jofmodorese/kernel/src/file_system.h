@@ -113,6 +113,22 @@ int k_rename(REG("d1") const char *path, REG("a1") const char *new_path);
 int k_set_attributes(REG("d1") const char *path, REG("a1") int attributes, REG("d2") int mask);
 
 /*
+ * The SYS_STAT system call: fill in entry for the file or directory
+ * path, without opening it. The name in it is as in path, "" for the
+ * root of a volume. Returns 0, or an error from file_open_parent.
+ */
+int k_stat(REG("d1") const char *path, REG("a1") DirectoryEntry *entry);
+
+/*
+ * The SYS_SET_MODIFIED system call: set the date of the file or
+ * directory path to modified, in seconds since 1970. Returns 0, -EISDIR
+ * for the root of a volume, -EACCES for a read-only file, -EINVAL for a
+ * date its file system can not hold, -EROFS if it can not change them,
+ * or an error from file_open_parent.
+ */
+int k_set_modified(REG("d1") const char *path, REG("a1") uint32_t modified);
+
+/*
  * The SYS_CHANGE_DIRECTORY system call: make path the current
  * directory of the task. Tasks it starts begin there too. Returns 0,
  * -ENOTDIR, or an error from file_open.

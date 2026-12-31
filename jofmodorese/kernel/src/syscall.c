@@ -46,6 +46,8 @@ const Syscall syscall_table[] = {
     [SYS_UPTIME_MILLISECONDS] = (Syscall)k_uptime_milliseconds,
     [SYS_RENAME] = (Syscall)k_rename,
     [SYS_READ_RAW] = (Syscall)k_read_raw,
-    [SYS_SET_ATTRIBUTES] = (Syscall)k_set_attributes
+    [SYS_SET_ATTRIBUTES] = (Syscall)k_set_attributes,
+    [SYS_STAT] = (Syscall)k_stat,
+    [SYS_SET_MODIFIED] = (Syscall)k_set_modified
 };
 const uint32_t syscall_count = sizeof(syscall_table) / sizeof(syscall_table[0]);

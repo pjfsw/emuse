@@ -10,11 +10,18 @@
 //   checksum         CRC-16 of the data, high byte first
 //
 // rx answers each block with ACK (send the next) or NAK (send it again).
-// Before a file comes block 0, the header: its name, '\0' and its size as
-// text. The sender ends a file with EOT, and the files with an empty name.
+// Before a file comes block 0, the header: its name, '\0', and as text its
+// size and its date, in seconds since 1970 (in octal). The sender ends a file with EOT, and the files with an empty name.
 //
 // A file is received as TEMPORARY_NAME, and replaces an old one with its name
 // only when it is complete: a transfer that fails leaves the old file as it was.
+//
+// The file gets the sender's date. YMODEM says it is in UTC; rx takes it as
+// it is, and the clock here is local time, so tools/tx.sh sends local time.
+//
+// With -u only files that are newer than the one here are received. YMODEM
+// has no way to skip a file: rx cancels, and any files after it do not come.
+// tools/tx.sh -u sends them one at a time.
 //
 // The console is the serial port, so nothing can be printed until the
 // sender is done: the result comes at the end.
@@ -29,6 +36,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <path.h>
+#include <directory_entry.h>
 
 #define SOH     0x01            // A block of 128 bytes
 #define STX     0x02            // A block of 1024 bytes
@@ -66,6 +74,7 @@ static uint16_t crc_table[256];
 
 static char name[PATH_SIZE];    // The file being received
 static int size;                // Its size, or -1 if the sender did not say
+static uint32_t modified;       // Its date, or 0 if the sender did not say
 static const char *failure;     // Why it was given up, NULL if it was not
 
 /* What each value of the high byte does to the checksum: much faster than eight steps for every byte received */
@@ -182,7 +191,7 @@ static void set_failure(BlockResult result) {
     }
 }
 
-/* Get name and size from the header in data. The name is without the sender's directories */
+/* Get name, size and modified from the header in data. The name is without the sender's directories */
 static bool parse_header(void) {
     const char *end = memchr(data, '\0', data_size);
     if (end == NULL) {
@@ -203,7 +212,25 @@ static bool parse_header(void) {
     data[data_size] = '\0';         // Over the checksum, which has been checked: atoi stops here
     end++;
     size = ((*end >= '0') && (*end <= '9')) ? atoi(end) : -1;
+    while ((*end != ' ') && (*end != '\0')) {
+        end++;
+    }
+    modified = 0;
+    if (*end == ' ') {
+        for (end++; (*end >= '0') && (*end <= '7'); end++) {
+            modified = (modified << 3) + (*end - '0');
+        }
+    }
     return true;
+}
+
+/* Is the file the header described newer than the one here? Also if one of them has no date, or there is none here */
+static bool is_newer(void) {
+    DirectoryEntry entry;
+    if ((modified == 0) || (sysstat(name, &entry) < 0)) {
+        return true;
+    }
+    return ((modified & ~1UL) > entry.modified);    // FAT only keeps even seconds
 }
 
 /* Can name be written: is it free, or a file to replace? Checked before the sender starts, to not find out at the end */
@@ -281,6 +308,7 @@ static int receive_file(void) {
         sysunlink(TEMPORARY_NAME);
         return 0;
     }
+    syssetmodified(TEMPORARY_NAME, modified);   // Fails if there is no date: then it is the time now
     replace_file();
     if (failure != NULL) {
         return 0;
@@ -298,8 +326,18 @@ static void cancel_sender(void) {
 }
 
 int main(int argc, char *argv[]) {
-    if (argc != 1) {
-        puts("Usage: rx (then send files with YMODEM: sb --ymodem -k <file...>)");
+    bool only_newer = false;
+    bool is_skipped = false;
+    int option;
+    while ((option = getopt(argc, argv, "u")) != -1) {
+        switch (option) {
+            case 'u': only_newer = true; break;
+            default: return 1;
+        }
+    }
+    if (optind != argc) {
+        puts("Usage: rx [-u] (then send files with YMODEM: sb --ymodem -k <file...>)");
+        puts("  -u  only a file that is newer than the one here");
         return 1;
     }
     make_crc_table();
@@ -321,7 +359,12 @@ int main(int argc, char *argv[]) {
             if (files == 0) {
                 start = sysuptimemilliseconds();
             }
-            bytes += receive_file();
+            if (only_newer && !is_newer()) {
+                is_skipped = true;
+                failure = "Not newer, skipped";
+            } else {
+                bytes += receive_file();
+            }
             if (failure == NULL) {
                 name[0] = '\0';     // Done: a later failure is not about this one
                 files++;
@@ -339,7 +382,7 @@ int main(int argc, char *argv[]) {
     }
     if (failure != NULL) {
         printf("\n%s%s%s\n", name, (name[0] != '\0') ? ": " : "", failure);
-        return 1;
+        return is_skipped ? 0 : 1;
     }
     return 0;
 }

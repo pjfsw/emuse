@@ -37,6 +37,8 @@
 #define SYS_RENAME  27
 #define SYS_READ_RAW 28
 #define SYS_SET_ATTRIBUTES 29
+#define SYS_STAT    30
+#define SYS_SET_MODIFIED 31
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -200,6 +202,19 @@ INLINE_ASM("\ttrap\t#0");
 // attributes, and leave the others. Returns 0, or a negative error code:
 // -ENOENT, -EISDIR to make a directory read-only, -EROFS...
 #define syssetattributes(path, attributes, mask) syscall3(SYS_SET_ATTRIBUTES,(int)(path),(void *)(attributes),(mask))
+
+// Fill in entry (DirectoryEntry, see directory_entry.h) for the file or
+// directory at path, without opening it: its size, date, attributes...
+// name is as in path, and "" for the root of a volume. Returns 0, or a
+// negative error code: -ENOENT, -ENOTDIR...
+#define sysstat(path, entry) syscall2(SYS_STAT,(int)(path),(void *)(entry))
+
+// Set when the file or directory at path was last changed, in seconds
+// since 1970 as systime. Writing sets it to the time now, so do this
+// after closing the file. FAT keeps even seconds. Returns 0, or a
+// negative error code: -ENOENT, -EACCES if it is a read-only file,
+// -EINVAL for a date the file system can not hold (FAT: before 1980)...
+#define syssetmodified(path, modified) syscall2(SYS_SET_MODIFIED,(int)(path),(void *)(modified))
 
 // The number of characters sysread can return from fd now, without
 // waiting: 0 if no key has been pressed. For programs that do something

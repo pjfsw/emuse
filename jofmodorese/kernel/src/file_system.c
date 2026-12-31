@@ -422,6 +422,48 @@ int k_set_attributes(REG("d1") const char *path, REG("a1") int attributes, REG("
     return result;
 }
 
+int k_stat(REG("d1") const char *path, REG("a1") DirectoryEntry *entry) {
+    if ((path == NULL) || (entry == NULL)) {
+        return -EINVAL;
+    }
+    File *directory;
+    int result = file_open_parent(path, &directory, entry->name);
+    if (result == -EISDIR) {
+        entry->name[0] = '\0';      // The root of a volume: in no directory, so it has no entry
+        entry->size = 0;
+        entry->is_directory = true;
+        entry->is_hidden = false;
+        entry->is_read_only = false;
+        entry->modified = 0;
+        return 0;
+    }
+    if (result < 0) {
+        return result;
+    }
+    result = directory->ops->stat(directory, entry->name, entry);
+    directory->ops->close(directory);
+    return result;
+}
+
+int k_set_modified(REG("d1") const char *path, REG("a1") uint32_t modified) {
+    if (path == NULL) {
+        return -EINVAL;
+    }
+    File *directory;
+    char name[FILE_NAME_SIZE];
+    int result = file_open_parent(path, &directory, name);
+    if (result < 0) {
+        return result;
+    }
+    if (directory->ops->set_modified == NULL) {
+        result = -EROFS;
+    } else {
+        result = directory->ops->set_modified(directory, name, modified);
+    }
+    directory->ops->close(directory);
+    return result;
+}
+
 int k_change_directory(REG("d1") const char *path) {
     if (path == NULL) {
         return -EINVAL;

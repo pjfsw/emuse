@@ -56,6 +56,11 @@ typedef struct {
     // Change the attributes in mask (FILE_READ_ONLY, FILE_HIDDEN) of name (one path component) in directory
     // to those in attributes. Returns 0, -ENOENT, -EISDIR to make a directory read-only, or another error
     int  (*set_attributes)(struct File *directory, const char *name, int attributes, int mask);
+    // Fill in entry for name (one path component) in directory, all but its name. Returns 0, -ENOENT, or another error
+    int  (*stat)(struct File *directory, const char *name, DirectoryEntry *entry);
+    // Set the date of name (one path component) in directory to modified, seconds since 1970. Returns 0, -ENOENT,
+    // -EACCES for a read-only file, -EINVAL for a date it can not hold, or another error
+    int  (*set_modified)(struct File *directory, const char *name, uint32_t modified);
     // Finish writes and free the file. Returns 0, or an error from finishing (-EIO).
     // NULL: it is never freed (the console's File, shared by its tasks)
     int  (*close)(struct File *file);

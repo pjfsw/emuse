@@ -541,14 +541,10 @@ static uint32_t get_entry_modified(const uint8_t *entry) {
     return timegm(&modified);
 }
 
-/* The time now in FAT's format, or false if the clock is not set (or before 1980, where FAT dates start) */
-static bool get_fat_time(uint16_t *fat_date, uint16_t *fat_time) {
-    time_t now = k_time();
-    if (now == 0) {
-        return false;
-    }
+/* time in FAT's format, to the even second, or false if it is before 1980, where FAT dates start */
+static bool get_fat_time(time_t time, uint16_t *fat_date, uint16_t *fat_time) {
     struct tm date;
-    gmtime_r(&now, &date);
+    gmtime_r(&time, &date);
     if (date.tm_year < 80) {
         return false;
     }
@@ -636,6 +632,15 @@ static int fat16_read(File *file, void *buffer, uint32_t length) {
     return result;
 }
 
+/* Fill in entry from the 8.3 entry raw, all but the name */
+static void get_entry_information(const uint8_t *raw, DirectoryEntry *entry) {
+    entry->is_directory = is_directory_entry(raw);
+    entry->is_hidden = ((raw[ENTRY_ATTRIBUTES] & ATTRIBUTE_HIDDEN) != 0);
+    entry->is_read_only = is_read_only_file(raw);
+    entry->modified = get_entry_modified(raw);
+    entry->size = entry->is_directory ? 0 : get_little_endian32(&raw[ENTRY_SIZE]);
+}
+
 static int fat16_read_directory(File *file, DirectoryEntry *entry) {
     Fat16File *fat_file = (Fat16File *)file;
     if (!file->is_directory) {
@@ -653,11 +658,7 @@ static int fat16_read_directory(File *file, DirectoryEntry *entry) {
         if (entry->name[0] == '\0') {
             get_entry_name(raw, entry->name);       // No long name: the 8.3 one
         }
-        entry->is_directory = is_directory_entry(raw);
-        entry->is_hidden = ((raw[ENTRY_ATTRIBUTES] & ATTRIBUTE_HIDDEN) != 0);
-        entry->is_read_only = is_read_only_file(raw);
-        entry->modified = get_entry_modified(raw);
-        entry->size = entry->is_directory ? 0 : get_little_endian32(&raw[ENTRY_SIZE]);
+        get_entry_information(raw, entry);
     }
     return result;
 }
@@ -918,7 +919,7 @@ static int finish_writing(Fat16File *fat_file) {
     put_little_endian32(&entry[ENTRY_SIZE], fat_file->file.size);
     uint16_t fat_date;
     uint16_t fat_time;
-    if (get_fat_time(&fat_date, &fat_time)) {
+    if (get_fat_time(k_time(), &fat_date, &fat_time)) {     // The clock is 0, before 1980, if it is not set
         put_little_endian16(&entry[ENTRY_TIME], fat_time);
         put_little_endian16(&entry[ENTRY_DATE], fat_date);
     }
@@ -1467,7 +1468,7 @@ static void make_new_entry(uint8_t *entry, uint8_t attributes) {
     entry[ENTRY_ATTRIBUTES] = attributes;
     uint16_t fat_date;
     uint16_t fat_time;
-    if (!get_fat_time(&fat_date, &fat_time)) {
+    if (!get_fat_time(k_time(), &fat_date, &fat_time)) {
         fat_date = EARLIEST_DATE;
         fat_time = 0;
     }
@@ -1721,12 +1722,74 @@ static int fat16_rename(File *directory, const char *name, File *new_directory, 
     return result;
 }
 
+static int fat16_stat(File *directory, const char *name, DirectoryEntry *entry) {
+    Fat16File *fat_directory = (Fat16File *)directory;
+    uint8_t raw[DIRECTORY_ENTRY_SIZE];
+    EntryPlace place;
+    mutex_lock(&fat_directory->volume->lock);
+    int result = find_entry(fat_directory, name, raw, &place);
+    mutex_unlock(&fat_directory->volume->lock);
+    if (result == 0) {
+        return -ENOENT;
+    }
+    if (result < 0) {
+        return result;
+    }
+    get_entry_information(raw, entry);
+    return 0;
+}
+
+/*
+ * Find name in directory, to change its 8.3 entry: *entry is where it
+ * is in volume->sector, and *sector the sector to write afterwards.
+ * Returns 0, -ENOENT, or another negative error code. Lock held.
+ */
+static int load_named_entry(Fat16File *directory, const char *name, uint8_t **entry, uint32_t *sector) {
+    uint8_t raw[DIRECTORY_ENTRY_SIZE];
+    EntryPlace place;
+    int result = find_entry(directory, name, raw, &place);
+    if (result == 0) {
+        return -ENOENT;
+    }
+    if (result < 0) {
+        return result;
+    }
+    *entry = &directory->volume->sector[place.offset];
+    *sector = place.sector;
+    return load_sector(directory->volume, place.sector);
+}
+
+/* Set the date of name in directory. A file open for writing gets the time now instead, when it is closed */
+static int fat16_set_modified(File *directory, const char *name, uint32_t modified) {
+    Fat16File *fat_directory = (Fat16File *)directory;
+    Fat16Volume *volume = fat_directory->volume;
+    uint8_t *entry;
+    uint32_t sector;
+    mutex_lock(&volume->lock);
+    int result = load_named_entry(fat_directory, name, &entry, &sector);
+    if ((result == 0) && is_read_only_file(entry)) {
+        result = -EACCES;
+    }
+    uint16_t fat_date;
+    uint16_t fat_time;
+    if ((result == 0) && !get_fat_time(modified, &fat_date, &fat_time)) {
+        result = -EINVAL;
+    }
+    if (result == 0) {
+        put_little_endian16(&entry[ENTRY_TIME], fat_time);
+        put_little_endian16(&entry[ENTRY_DATE], fat_date);
+        result = write_sector(volume, sector, volume->sector);
+    }
+    mutex_unlock(&volume->lock);
+    return result;
+}
+
 /* Change the attributes in mask of name in directory. Only its entry changes, so it may be open */
 static int fat16_set_attributes(File *directory, const char *name, int attributes, int mask) {
     Fat16File *fat_directory = (Fat16File *)directory;
     Fat16Volume *volume = fat_directory->volume;
-    uint8_t raw[DIRECTORY_ENTRY_SIZE];
-    EntryPlace place;
+    uint8_t *entry;
+    uint32_t sector;
     uint8_t fat_attributes = 0;
     uint8_t fat_mask = 0;
     if ((mask & FILE_READ_ONLY) != 0) {
@@ -1739,18 +1802,13 @@ static int fat16_set_attributes(File *directory, const char *name, int attribute
     }
 
     mutex_lock(&volume->lock);
-    int result = find_entry(fat_directory, name, raw, &place);
-    if (result == 0) {
-        result = -ENOENT;
-    } else if ((result == 1) && is_directory_entry(raw) && ((fat_mask & ATTRIBUTE_READ_ONLY) != 0)) {
+    int result = load_named_entry(fat_directory, name, &entry, &sector);
+    if ((result == 0) && is_directory_entry(entry) && ((fat_mask & ATTRIBUTE_READ_ONLY) != 0)) {
         result = -EISDIR;       // It would mean nothing: see is_read_only_file
-    } else if (result == 1) {
-        result = load_sector(volume, place.sector);
-        if (result == 0) {
-            uint8_t *entry = &volume->sector[place.offset];
-            entry[ENTRY_ATTRIBUTES] = (entry[ENTRY_ATTRIBUTES] & ~fat_mask) | fat_attributes;
-            result = write_sector(volume, place.sector, volume->sector);
-        }
+    }
+    if (result == 0) {
+        entry[ENTRY_ATTRIBUTES] = (entry[ENTRY_ATTRIBUTES] & ~fat_mask) | fat_attributes;
+        result = write_sector(volume, sector, volume->sector);
     }
     mutex_unlock(&volume->lock);
     return result;
@@ -1770,6 +1828,8 @@ static const FileOps fat16_file_ops = {
     .remove_directory = fat16_remove_directory,
     .rename = fat16_rename,
     .set_attributes = fat16_set_attributes,
+    .stat = fat16_stat,
+    .set_modified = fat16_set_modified,
     .close = fat16_close
 };
 
