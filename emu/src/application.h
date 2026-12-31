@@ -61,6 +61,7 @@ bool appInit(Application *app, Cpu *cpu, Vga *vga, MainTicker mainTicker, void *
     void *resetUserdata, int cpuFreq, int videoFreq, int sampleFreq, BooleanFunc ledFunc, void *ledFuncUserdata,
     SnesPad *snesPad);
 void appSetTerminalAttached(Application *app, bool attached);
+void appSetShowTerminal(Application *app, bool show);
 void appSetUploadFile(Application *app, const char *path);
 void appSetUart(Application *app, Uart *uart);
 void appResume(Application *app);

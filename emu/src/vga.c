@@ -1,142 +1,106 @@
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
 #include <time.h>
 
 #include "vga.h"
-#include "font.h"
-#include <stdio.h>
 
 #define H_VISIBLE 640
-#define H_PITCH 1024
 #define H_TOTAL 800
 #define V_VISIBLE 480
 #define V_TOTAL 525
-#define VGA_HDIV 1
-#define VGA_VDIV 1
 
-// Attribute byte: [7] font select (512 chars), [6:4] background, [3:0] foreground.
-// Palette is the PC text palette, which is exactly representable with 2-2-2 bit RGB output.
-static const uint32_t vgaPalette[16] = {
-    0x000000FF, // 0  Black
-    0xAA0000FF, // 1  Red
-    0x00AA00FF, // 2  Green
-    0xAA5500FF, // 3  Brown
-    0x0000AAFF, // 4  Blue
-    0xAA00AAFF, // 5  Magenta
-    0x00AAAAFF, // 6  Cyan
-    0xAAAAAAFF, // 7  Light gray
-    0x555555FF, // 8  Dark gray
-    0xFF5555FF, // 9  Bright red
-    0x55FF55FF, // A  Bright green
-    0xFFFF55FF, // B  Yellow
-    0x5555FFFF, // C  Bright blue
-    0xFF55FFFF, // D  Bright magenta
-    0x55FFFFFF, // E  Bright cyan
-    0xFFFFFFFF  // F  White
-};
+// A 320 pixel wide pixel covers 2x2 VGA pixels
+#define PIXEL_SHIFT 1
 
-/*static const unsigned char packed_font_data[] = {
-    #embed "IBM_VGA_8x16.bin"
-};*/
-
-/*uint16_t expand1bpp(uint8_t data, uint8_t color0, uint8_t color1)
-{
-    uint16_t result = 0;
-
-    color0 &= 3;
-    color1 &= 3;
-
-    for (int i = 0; i < 8; i++) {
-        result <<= 2;
-
-        if (data & 0x80)
-            result |= color1;
-        else
-            result |= color0;
-
-        data <<= 1;
-    }
-
-    return result;
+// One channel nibble of a palette entry to 0..255, using only its low VGA_PALETTE_BITS
+static uint32_t channelLevel(uint16_t nibble) {
+    uint32_t maxLevel = (1 << VGA_PALETTE_BITS) - 1;
+    return (nibble & maxLevel) * 255 / maxLevel;
 }
-*/
+
+// $0RGB to the RGBA8888 format of the SDL texture
+static uint32_t paletteEntryToRgba(uint16_t entry) {
+    return (channelLevel(entry >> 8) << 24) | (channelLevel(entry >> 4) << 16) | (channelLevel(entry) << 8) | 0xff;
+}
+
+static void setPaletteEntry(Vga *vga, int index, uint16_t entry) {
+    vga->palette[index] = entry;
+    vga->paletteRgba[index] = paletteEntryToRgba(entry);
+}
+
 void vgaInit(Vga *vga, SharedState *sharedState) {
     memset(vga, 0, sizeof(Vga));
     srand((unsigned)time(NULL));
-    for (int i = 0; i < sizeof(vga->vram); i++) {
-        vga->vram[i] = rand() & 255;
-        vga->cram[i] = rand() & 255;
+    for (int i = 0; i < VGA_PAGE_SIZE; i++) {
+        vga->vram[0][i] = rand() & 255;
+        vga->vram[1][i] = rand() & 255;
     }
-    // Preload the 8x16 font at $F000 (font bank 15), where the BIOS puts its font
-    memcpy(&vga->vram[0xF000], fontGlyphData(), 4096);
-    vga->fontBank = 0x0f;
+    // Like the VRAM, the palette RAM holds garbage at power on
+    for (int i = 0; i < VGA_PALETTE_SIZE; i++) {
+        setPaletteEntry(vga, i, rand() & 0x0fff);
+    }
     vga->sharedState = sharedState;
     vga->activeWriteBuffer = vga->bufferA;
-    vga->pollutionTimer = 0;
 }
 
-/*static uint32_t rgbmToRgb32(uint32_t rgbm) {
-    uint32_t m = rgbm & 1;              // xxxxxxxM
-    uint32_t b = (rgbm & 6) | m;        // xxxxxBBx
-    uint32_t g = (rgbm>>3) & 7;         // xxGGGxxx
-    uint32_t r = ((rgbm>>5) & 6) | m;   // RRxxxxxx
-    return ((r*255/7)<<24)|((g*255/7)<<16)|((b*255/7)<<8)|0xff;
-}*/
+void vgaSetSoundSelectedFunc(Vga *vga, BooleanFunc soundSelectedFunc, void *soundSelectedUserdata) {
+    vga->soundSelectedFunc = soundSelectedFunc;
+    vga->soundSelectedUserdata = soundSelectedUserdata;
+}
 
+static bool isSoundSelected(Vga *vga) {
+    return (vga->soundSelectedFunc != NULL) && vga->soundSelectedFunc(vga->soundSelectedUserdata);
+}
+
+static int displayPage(Vga *vga) {
+    return (vga->control & VGA_CONTROL_PAGE) ? 0 : 1;
+}
+
+static int writePage(Vga *vga) {
+    return (vga->control & VGA_CONTROL_PAGE) ? 1 : 0;
+}
+
+static uint8_t rasterCounter(Vga *vga) {
+    return (vga->y >> 1) & VGA_RASTER_BITS;
+}
+
+// The byte of two 320 pixel wide pixels is fetched, and the mode selects the palette
+// index from it, like the two '157 multiplexers on the card
 static void renderPixel(Vga *vga) {
-    int currentPixel = vga->y * H_VISIBLE + vga->x;
-    uint8_t colorIdx = (vga->shiftByte & 0x80) >> 7;
-    vga->shiftByte <<= 1;
-    uint32_t color = vgaPalette[colorIdx ? (vga->color & 0xf) : ((vga->color >> 4) & 0x7)];
-    vga->activeWriteBuffer[currentPixel] = color;
-}
-
-// Fetches run one character cell ahead of the pixel output; the shift register
-// is loaded after the last pixel of a cell so the next glyph starts on the boundary.
-static void fetch(Vga *vga) {
-    int fetchX = vga->x + 8;
-    int fetchY = vga->y;
-    if (fetchX >= H_TOTAL) {
-        fetchX -= H_TOTAL;
-        if (++fetchY >= V_TOTAL) {
-            fetchY = 0;
-        }
-    }
-    if ((fetchX >= H_VISIBLE) || (fetchY >= V_VISIBLE)) {
+    uint32_t *output = &vga->activeWriteBuffer[vga->y * H_VISIBLE + vga->x];
+    if (!(vga->paletteControl & VGA_PALETTE_CONTROL_DISPLAY)) {
+        // The CPU has the palette RAM: its data bus is what reaches the DAC
+        *output = paletteEntryToRgba(((uint16_t)vga->paletteRed << 8) | vga->writtenByte);
         return;
     }
-    int scaledY = (fetchY+(vga->yScroll<<1))&0x1ff;
-    int scaledX = fetchX;
-    int subPixel = 7 - (vga->x & 7);
-
-    if (subPixel == 4) {
-        if (vga->pollutionTimer > 0) {
-            vga->charByte = vga->writtenByte;
-            vga->attrByte = vga->writtenByte;
-        } else {
-            int baseOffset = 0x0000;
-            int offset = baseOffset + ((scaledX >> 3) + ((scaledY >> 4) << 7));    
-            vga->charByte = vga->vram[offset];
-            vga->attrByte = vga->cram[offset];
-        }            
-    } else if (subPixel == 0) {
-        vga->color = vga->attrByte;
-        if (vga->pollutionTimer > 0) {
-            vga->shiftByte = vga->writtenByte;
-            vga->pollutionTimer--;
-        } else {   
-            int baseOffset = vga->fontBank * 4096;                                 
-            int glyph = ((vga->attrByte >> 7) << 8) | vga->charByte;
-            vga->shiftByte = vga->vram[((glyph<<4)+baseOffset + (scaledY & 15)) & 0xffff];
-        }
+    int pixel = ((vga->x >> PIXEL_SHIFT) + vga->scrollX) & VGA_SCROLL_X_MASK;
+    int row = ((vga->y >> PIXEL_SHIFT) + vga->scrollY) & VGA_SCROLL_Y_MASK;
+    uint8_t byte = vga->vram[displayPage(vga)][row * VGA_ROW_STRIDE + (pixel >> 1)];
+    uint16_t index = ((vga->paletteControl >> VGA_PALETTE_CONTROL_SET_SHIFT) & VGA_PALETTE_CONTROL_SET_MASK) * VGA_PALETTE_SET_SIZE;
+    if (vga->control & VGA_CONTROL_MODE_4BPP) {
+        uint8_t nibble = (pixel & 1) ? (byte & 0x0f) : (byte >> 4);
+        uint8_t bank = vga->paletteControl & VGA_PALETTE_CONTROL_BANK_MASK;
+        index += (bank << 4) | nibble;
+    } else {
+        index += byte;
     }
+    *output = vga->paletteRgba[index];
+}
+
+// The IRQ flip-flop is set when the comparator output goes active, and cleared by VGA_REG_IRQ_ACK
+static void updateRasterIrq(Vga *vga) {
+    bool matched = (rasterCounter(vga) == vga->irqRow);
+    if (matched && !vga->irqRowMatched) {
+        vga->isInterrupt = true;
+    }
+    vga->irqRowMatched = matched;
 }
 
 static void tick(Vga *vga) {
     if ((vga->x < H_VISIBLE) && (vga->y < V_VISIBLE)) {
         renderPixel(vga);
     }
-    fetch(vga);
     vga->x++;
     if (vga->x >= H_TOTAL) {
         vga->x = 0;
@@ -150,6 +114,7 @@ static void tick(Vga *vga) {
             // Swap PPU to the other buffer
             vga->activeWriteBuffer = (vga->activeWriteBuffer == vga->bufferA) ? vga->bufferB : vga->bufferA;
         }
+        updateRasterIrq(vga);
     }
 }
 
@@ -163,28 +128,72 @@ void vgaTicker(void *userdata, int ticks) {
 void vgaWriteByte(void *userdata, uint32_t address, uint8_t byte) {
     Vga *vga = (Vga*)userdata;
 
+    if (isSoundSelected(vga)) {
+        return;
+    }
+    vga->writtenByte = byte;
     address = (address >> 1) & 0x1f;
     if (address == VGA_REG_DATA) {
-        vga->vram[vga->nextAddress] = byte;
-        vga->cram[vga->nextAddress] = vga->writtenAttr;
+        vga->vram[writePage(vga)][vga->nextAddress] = byte;
         vga->nextAddress++;
-        vga->writtenByte = byte;        
-        vga->pollutionTimer = 2;
     } else if (address == VGA_REG_ADDR_HI) {
         vga->nextAddress = (vga->nextAddress & (uint16_t)0x00ff) | ((uint16_t)byte)<<8;
     } else if (address == VGA_REG_ADDR_LO) {
         vga->nextAddress = (vga->nextAddress & (uint16_t)0xff00) | (uint16_t)byte;
-    } else if (address == VGA_REG_ATTR) {
-        vga->writtenAttr = byte;
-    } else if (address == VGA_YSCROLL) {
-        vga->yScroll = byte;
-    } else if (address == VGA_FONTBANK) {
-        vga->fontBank = byte & 0x0f;
+    } else if (address == VGA_REG_CONTROL) {
+        vga->control = byte;
+    } else if (address == VGA_REG_IRQ_ROW) {
+        vga->irqRow = byte;
+    } else if (address == VGA_REG_INPUT_ROW) {
+        vga->inputRow = byte;
+    } else if (address == VGA_REG_IRQ_ACK) {
+        vga->isInterrupt = false;
+    } else if (address == VGA_REG_SCROLL_X_LO) {
+        vga->scrollX = (vga->scrollX & 0x100) | byte;
+    } else if (address == VGA_REG_SCROLL_X_HI) {
+        vga->scrollX = (vga->scrollX & 0x0ff) | ((uint16_t)(byte & 1) << 8);
+    } else if (address == VGA_REG_SCROLL_Y) {
+        vga->scrollY = byte;
+    } else if (address == VGA_REG_IRQ_ENABLE) {
+        vga->irqEnable = byte & (VGA_IRQ_ENABLE_INTENA | VGA_IRQ_ENABLE_EXTENA);
+    } else if (address == VGA_REG_PALETTE_CONTROL) {
+        vga->paletteControl = byte;
+    } else if (address == VGA_REG_PALETTE_RED) {
+        vga->paletteRed = byte & 0x0f;
+    } else if (address == VGA_REG_PALETTE_DATA) {
+        // $GB, stored together with the red in VGA_REG_PALETTE_RED
+        if (!(vga->paletteControl & VGA_PALETTE_CONTROL_DISPLAY)) {
+            setPaletteEntry(vga, vga->nextAddress % VGA_PALETTE_SIZE, ((uint16_t)vga->paletteRed << 8) | byte);
+        }
+        vga->nextAddress++;
     }
 }
 
 void vgaWriteWord(void *userdata, uint32_t address, uint16_t word) {
     vgaWriteByte(userdata, (address&0xFFFFFFFE)+1, word & 0xff);
+}
+
+bool vgaIsInterrupt(void *userdata) {
+    Vga *vga = (Vga*)userdata;
+    return vga->isInterrupt && (vga->irqEnable & VGA_IRQ_ENABLE_INTENA);
+}
+
+static bool inputLevel(Vga *vga, bool active) {
+    // Nothing drives the inputs of the sound card
+    if (isSoundSelected(vga)) {
+        active = false;
+    }
+    return active ? VGA_INPUT_ACTIVE_LEVEL : !VGA_INPUT_ACTIVE_LEVEL;
+}
+
+bool vgaGetGfxInput0(void *userdata) {
+    Vga *vga = (Vga*)userdata;
+    return inputLevel(vga, vga->isInterrupt);
+}
+
+bool vgaGetGfxInput1(void *userdata) {
+    Vga *vga = (Vga*)userdata;
+    return inputLevel(vga, rasterCounter(vga) == vga->inputRow);
 }
 
 uint32_t vgaGetFrameCount(Vga *vga) {

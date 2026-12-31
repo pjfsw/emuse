@@ -175,6 +175,11 @@ void appSetTerminalAttached(Application *app, bool attached) {
     }
 }
 
+// Show the built-in terminal, or the VGA screen (toggled with F12)
+void appSetShowTerminal(Application *app, bool show) {
+    setShowTerminal(app, show);
+}
+
 void appSetUploadFile(Application *app, const char *path) {
     app->uploadFile = path;
 }

@@ -162,6 +162,7 @@ panic_handler:
     bra.s .halt
 
 dummy_isr:
+    move.b d0,GFXBASE+GFXIRQACK ; The graphics card: without this it interrupts forever
     rte
 
 msg_bus_error:

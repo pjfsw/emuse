@@ -22,6 +22,7 @@ typedef struct {
     char mmcSaveFile[1024];     // Where the card is written when the emulator exits, "" for nowhere
     bool startRunning;
     bool terminalDetached;
+    bool showVga;
     char uploadFile[1024];
 } Args;
 
@@ -31,7 +32,7 @@ void readArgs(Args *args, int argc, char *argv[]) {
     args->cpuFreq = 14745600;
 
     int c;
-    while ((c = getopt(argc, argv, "z:r:m:w:gdu:")) != -1) {
+    while ((c = getopt(argc, argv, "z:r:m:w:gdvu:")) != -1) {
         switch(c) {
             case 'z':
                 args->cpuFreq = atoi(optarg);
@@ -51,6 +52,9 @@ void readArgs(Args *args, int argc, char *argv[]) {
             case 'd':
                 args->terminalDetached = true;
                 break;
+            case 'v':
+                args->showVga = true;
+                break;
             case 'u':
                 snprintf(args->uploadFile, sizeof(args->uploadFile), "%s", optarg);
                 break;
@@ -63,6 +67,7 @@ void readArgs(Args *args, int argc, char *argv[]) {
     printf("Cfg->Start:     %s (start running with -g)\n", args->startRunning ? "running" : "paused");
     printf("Cfg->Upload:    \"%s\" (sent with Ctrl+Shift+U, change with -u <file>)\n", args->uploadFile);
     printf("Cfg->Terminal:  %s (start detached with -d, toggle with Ctrl+Shift+D)\n", args->terminalDetached ? "detached" : "attached");
+    printf("Cfg->Screen:    %s (start with VGA with -v, toggle with F12)\n", args->showVga ? "VGA" : "terminal");
 }
 
 size_t loadFile(const char *filename, void *buffer, size_t maxSize) {
@@ -94,6 +99,7 @@ static const uint32_t UART_BASE = 0xb00000;
 static const uint32_t AREG_BASE = 0xd00000;
 static const uint32_t GFX_BASE = 0xc00000;
 
+static const uint32_t GFX_MODE_ADDRESS = AREG_BASE + 3;
 static const uint32_t TIMER_ACT_ADDRESS = AREG_BASE + 5;
 static const uint32_t TIMER_FREQ_ADDRESS = AREG_BASE + 7;
 static const uint32_t OVR_ADDRESS = AREG_BASE + 9;
@@ -140,6 +146,11 @@ static bool getSnesLatch(void *userdata) {
 static bool getSnesClock(void *userdata) {
     AddrLatch *latch = (AddrLatch*)userdata;
     return (addrLatchGetValue(latch, SNES_ADDRESS) & 2) == 2;
+}
+
+static bool isGfxSoundSelected(void *userdata) {
+    AddrLatch *latch = (AddrLatch*)userdata;
+    return (addrLatchGetValue(latch, GFX_MODE_ADDRESS) & 1) == 1;
 }
 
 static bool isTimerActive(void *userdata) {
@@ -271,8 +282,10 @@ int main(int argc, char* argv[]) {
     snesPadInit(&snesPad, getSnesLatch, getSnesClock, &outReg);
     busAddClockFunc(&bus, snesPadClock, &snesPad);
 
+    Vga vga;
+
     Ireg ireg;
-    iregInit(&ireg, &mmc, &snesPad);
+    iregInit(&ireg, &mmc, &snesPad, vgaGetGfxInput0, vgaGetGfxInput1, &vga);
     mappingKey.start = 0xe00000;
     mappingKey.end = 0xf00000;
     mappingKey.userdata = &ireg;
@@ -280,11 +293,11 @@ int main(int argc, char* argv[]) {
     mappingKey.conditionFuncUserdata = NULL;
     busAddReadFunc(&bus, iregReadByte, iregReadWord, mappingKey);
 
-    Vga vga;
     mappingKey.start = GFX_BASE;
     mappingKey.end = GFX_BASE + 0x100000;
     mappingKey.userdata = &vga;
     busAddWriteFunc(&bus, vgaWriteByte, vgaWriteWord, mappingKey);
+    busAddInterruptFunc(&bus, 4, vgaIsInterrupt, &vga);
 
     Timer timer;
     timerInit(&timer, args.cpuFreq, isTimerActive, &outReg, getTimerSetting, &outReg);
@@ -303,7 +316,9 @@ int main(int argc, char* argv[]) {
     if (!appInit(&app, &cpu.cpu, &vga, busClock, &bus, busReset, &bus, args.cpuFreq, videoFreq, sampleFreq, isLedActive, &outReg, &snesPad)) {
         return 1;
     }
+    vgaSetSoundSelectedFunc(&vga, isGfxSoundSelected, &outReg);
     appSetTerminalAttached(&app, !args.terminalDetached);
+    appSetShowTerminal(&app, !args.showVga);
     appSetUploadFile(&app, args.uploadFile[0] ? args.uploadFile : NULL);
     appSetUart(&app, uart);
     if (args.startRunning) {

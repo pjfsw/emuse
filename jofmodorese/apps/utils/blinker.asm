@@ -68,6 +68,7 @@ TimerISR:
     rte
 
 DummyISR:
+    move.b d0,GFXBASE+GFXIRQACK ; The graphics card: without this it interrupts forever
     rte    
 
 Msg:

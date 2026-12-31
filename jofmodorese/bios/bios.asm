@@ -33,6 +33,7 @@ Start:
     ;bsr TestSubSubx
 
     move.w #$2700,sr    ; disable interrupts while configuring    
+    move.b #0,GFXBASE+GFXIRQENABLE  ; The reset line does not reach the graphics card
     lea Start,a6
     move.l a6,EXEC_BASE
 

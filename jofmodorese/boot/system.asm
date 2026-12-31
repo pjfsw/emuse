@@ -137,7 +137,10 @@ WaitCountdown:
 TimerISR:
     addq.w #1,Ticks
     tst.b TIMERACK
+    rte
+
 BlankISR:
+    move.b d0,GFXBASE+GFXIRQACK ; The graphics card: without this it interrupts forever
     rte
 
 ;____________________________________________________________
