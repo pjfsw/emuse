@@ -8,6 +8,7 @@
 #include "stdio.h"
 #include "unistd.h"
 #include "time.h"
+#include "text_style.h"
 #include "directory_entry.h"
 
 #define SIZE_WIDTH      9
@@ -42,13 +43,14 @@ static void list_directory(const char *path, bool show_hidden) {
         snprintf(size, sizeof(size), "%lu", entry.size);
         format_date(date, entry.modified);
         // One line in one write: w for writable and h for hidden (as protect), size (or Dir), date, name
-        printf("%*s  %c%c %*s  %s\n",
+        printf("%*s  %c%c %*s  %s%s" TEXT_NORMAL "\n",
             SIZE_WIDTH,
             entry.is_directory ? "Dir" : size,
             entry.is_read_only ? '-' : 'w',
             entry.is_hidden ? 'h' : '-',
             DATE_WIDTH,
             date,
+            entry.is_directory ? TEXT_BOLD TEXT_BLUE : "",
             entry.name);
     }
     if (result < 0) {

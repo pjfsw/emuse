@@ -11,6 +11,7 @@
 #include "stdio.h"
 #include "unistd.h"
 #include "path.h"
+#include "text_style.h"
 #include "directory_entry.h"
 #include "errors.h"
 
@@ -260,13 +261,13 @@ static bool run_command(char *line, CommandLine *cmd_line) {
     return run_program(cmd_line->argc, cmd_line->argv);
 }
 
-/* The prompt: the current directory, Amiga style, "SD0:text> " */
+/* The prompt: the current directory, Amiga style, "SD0:text> ". Normal first: a program can have ended in another style */
 static void print_prompt(void) {
     char path[PATH_SIZE];
-    if (sysgetcurrentdirectory(path, PATH_SIZE) > 0) {
-        print(path);
+    if (sysgetcurrentdirectory(path, PATH_SIZE) <= 0) {
+        path[0] = '\0';
     }
-    print("> ");
+    printf(TEXT_NORMAL TEXT_BOLD "%s>" TEXT_NORMAL " ", path);
 }
 
 int shell_main(void) {
