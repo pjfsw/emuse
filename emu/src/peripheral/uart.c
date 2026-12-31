@@ -19,6 +19,7 @@ static const int SCR = 7;
 static const int DLL = 0;
 static const int DLM = 1;
 static const int LSR_DR = 0x01;
+static const int LSR_OE = 0x02;     // Overrun: a received byte was lost
 static const int LSR_THRE = 0x20;
 static const int LSR_TEMT = 0x40;
 
@@ -278,7 +279,9 @@ static uint8_t readByteFromUart(Uart *uart, uint8_t offset) {
     } else if (offset == IIR) {
         return readIir(uart);
     } else if (offset == LSR) {
-        return uart->lsr;
+        uint8_t lsr = uart->lsr;
+        uart->lsr &= ~LSR_OE;       // Reading it clears the flag
+        return lsr;
     } else if (offset == SCR) {
         //printf("Read scratch\n");
         return uart->scratch;
@@ -343,7 +346,7 @@ static void handleRxFifo(Uart *uart, int clocks) {
     if (uart->rxTimeout > 0) {
         uart->rxTimeout -= clocks;
     }
-    if (fifoIsFull(&uart->rfifo) || !ptsIsByteAvailable(uart->pts)) {
+    if (!ptsIsByteAvailable(uart->pts)) {
         uart->recvTimer = 0;
         return;
     }
@@ -354,7 +357,14 @@ static void handleRxFifo(Uart *uart, int clocks) {
         if (uart->recvTimer <= 0) {
             uint8_t byte;
             if (ptsReadByte(uart->pts, &byte)) {
-                fifoWrite(&uart->rfifo, byte);
+                if (!fifoWrite(&uart->rfifo, byte)) {
+                    // As on the real chip, the sender does not know that the FIFO is full:
+                    // only RTS stops it. The byte is lost
+                    if (!(uart->lsr & LSR_OE)) {
+                        printf("UART: receive FIFO full, input lost\n");
+                    }
+                    uart->lsr |= LSR_OE;
+                }
                 uart->bytesReceived++;
                 uart->rxTimeout = 4 * uart->ticksPerCharacter;
             } else {
