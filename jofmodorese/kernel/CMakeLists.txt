@@ -64,6 +64,7 @@ set(C_SOURCES
     ../libc/src/unistd.c
     ../libc/src/getopt.c
     ../libc/src/time.c
+    src/build_date.c        # MUST be last: see build_date_depends below
 )
 
 set(ROOT_ASM_INCLUDE
@@ -122,6 +123,12 @@ foreach(src ${C_SOURCES})
     set(generated_asm ${CMAKE_CURRENT_BINARY_DIR}/${name}.asm)
     set(obj           ${CMAKE_CURRENT_BINARY_DIR}/${name}.o)
 
+    # The build date is compiled again after a change to any of the others
+    set(build_date_depends)
+    if(name STREQUAL "build_date")
+        set(build_date_depends ${OBJECTS})
+    endif()
+
     add_custom_command(
         OUTPUT ${generated_asm}
         COMMAND ${VBCC}
@@ -135,7 +142,7 @@ foreach(src ${C_SOURCES})
                 -warnings-as-errors
                 -o=${generated_asm}
                 ${CMAKE_CURRENT_SOURCE_DIR}/${src}
-        DEPENDS ${src} ${KERNEL_HEADERS}
+        DEPENDS ${src} ${KERNEL_HEADERS} ${build_date_depends}
         VERBATIM
     )
 
@@ -154,11 +161,13 @@ foreach(src ${C_SOURCES})
     list(APPEND OBJECTS ${obj})
 endforeach()
 
-# Objects -> HUNK executable
+# Objects -> HUNK executable. -Z keeps zeros at the end of a hunk in the
+# file: the BIOS loads the kernel, and does not clear what is left out
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/kernel.exe
     COMMAND ${VLINK}
             -s
+            -Z
             -bamigahunk
             -M${CMAKE_CURRENT_BINARY_DIR}/kernel.map
             -o ${CMAKE_CURRENT_BINARY_DIR}/kernel.exe

@@ -2,6 +2,7 @@
 #include "commands.h"
 #include "output.h"
 #include "line_editor.h"
+#include "../../build_date.h"
 
 #include "types.h"
 #include "syscall.h"
@@ -269,7 +270,7 @@ static void print_prompt(void) {
 
 int shell_main(void) {
     char line[LINE_LENGTH];
-    puts("Jofmodore SE Shell 0.01");
+    printf("Jofmodore SE New Kernel v0.01, built %s\n", build_date);
 
     while (true) {
         print_prompt();
