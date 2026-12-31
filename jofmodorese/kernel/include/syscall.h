@@ -39,6 +39,7 @@
 #define SYS_SET_ATTRIBUTES 29
 #define SYS_STAT    30
 #define SYS_SET_MODIFIED 31
+#define SYS_SET_SCREEN 32
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -225,5 +226,10 @@ INLINE_ASM("\ttrap\t#0");
 // Milliseconds since boot, to measure how long something takes. In steps
 // of a timer tick (6.7 ms), and starts again from 0 after 49 days
 #define sysuptimemilliseconds() ((unsigned int)syscall0(SYS_UPTIME_MILLISECONDS))
+
+// Turn the graphics card as a text screen on (1) or off (0) for the
+// console: while it is on, it shows the same as the serial terminal. On
+// also clears it. Returns 0, or -ENOMEM.
+#define syssetscreen(is_on) syscall1(SYS_SET_SCREEN,(is_on))
 
 #endif

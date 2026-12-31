@@ -56,6 +56,10 @@ void console_write(Console *con, const char *buffer, int length) {
     if (end > start) {
         device->ops->write(device, start, end - start);
     }
+    if (con->screen != NULL) {
+        // Last: the serial port can send while the screen draws
+        con->screen->ops->write(con->screen, buffer, length);
+    }
     mutex_unlock(&con->write_lock);
 }
 

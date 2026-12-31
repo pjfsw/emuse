@@ -15,6 +15,7 @@ set(ASM_SOURCES
     arch/m68k/scheduler_arch.asm
     arch/m68k/irq.asm
     src/devices/uart.asm
+    src/devices/screen_card.asm
     ../libc/arch/m68k/div.asm
 )
 
@@ -38,6 +39,7 @@ set(C_SOURCES
     src/fs/fat16.c
     src/devices/bios_partition.c
     src/devices/serial.c
+    src/devices/screen.c
     src/apps/shell/shell.c
     src/apps/shell/output.c
     src/apps/shell/ps.c
@@ -52,6 +54,7 @@ set(C_SOURCES
     src/apps/shell/kill.c
     src/apps/shell/date.c
     src/apps/shell/uptime.c
+    src/apps/shell/screen_command.c
     src/apps/shell/rm.c
     src/apps/shell/rename.c
     src/apps/shell/protect.c

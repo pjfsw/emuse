@@ -63,15 +63,6 @@ static void runningMode(Application *app) {
     SDL_Log("Emulator RESUMED. Audio thread in control.");
 }
 
-static void setShowTerminal(Application *app, bool show) {
-    app->showTerminal = show;
-    if (show) {
-        SDL_StartTextInput(app->window);
-    } else {
-        SDL_StopTextInput(app->window);
-    }
-}
-
 static void reset(Application *app) {
     app->resetFunc(app->resetUserdata);
     audioReset(&app->audio);
@@ -128,7 +119,9 @@ bool appInit(Application *app, Cpu *cpu, Vga *vga, MainTicker mainTicker, void *
     if (!terminalInit(&app->terminal, PTS_SYMLINK_NAME, fontGlyphData())) {
         return false;
     }
-    setShowTerminal(app, true);
+    app->showTerminal = true;
+    // Also while the VGA screen is shown: the keys always go to the serial port
+    SDL_StartTextInput(app->window);
 
     // --- Init Emulator Sync State ---
     SDL_SetAtomicInt(&app->sharedState.runRequested, 1);
@@ -177,7 +170,7 @@ void appSetTerminalAttached(Application *app, bool attached) {
 
 // Show the built-in terminal, or the VGA screen (toggled with F12)
 void appSetShowTerminal(Application *app, bool show) {
-    setShowTerminal(app, show);
+    app->showTerminal = show;
 }
 
 void appSetUploadFile(Application *app, const char *path) {
@@ -306,7 +299,7 @@ static void handleEvents(Application* app) {
             app->running = false;
         }
         else if (event.type == SDL_EVENT_TEXT_INPUT) {
-            if (app->showTerminal && !(SDL_GetModState() & SDL_KMOD_LALT)) {
+            if (!(SDL_GetModState() & SDL_KMOD_LALT)) {
                 terminalTextInput(&app->terminal, event.text.text);
             }
         }
@@ -342,7 +335,7 @@ static void handleEvents(Application* app) {
                 app->pixelPerfect = !app->pixelPerfect;
             }
             if (key == SDLK_F12) {
-                setShowTerminal(app, !app->showTerminal);
+                app->showTerminal = !app->showTerminal;
             }            
             // --- Single Step Execution ---
             if (((key == SDLK_F5) || (key == SDLK_F6)) && app->is_stepping) {
@@ -365,9 +358,7 @@ static void handleEvents(Application* app) {
                 }
             }
             // Keys that do not produce text input (Enter, arrows, Ctrl+letter, ...)
-            if (app->showTerminal) {
-                terminalKeyDown(&app->terminal, key, mod);
-            }
+            terminalKeyDown(&app->terminal, key, mod);
         }
     }
 }

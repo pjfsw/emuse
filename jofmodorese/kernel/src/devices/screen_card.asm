@@ -1,0 +1,274 @@
+;____________________________________________________________
+;
+; The graphics card as a text screen: 320x240 pixels, 16 colors,
+; and characters that are 4 pixels wide. All that touches the
+; card is here, screen.c decides what to draw.
+;
+; The CPU can only write to the page that is not displayed. What
+; is drawn must be drawn again after screen_card_flip, to have
+; both pages the same.
+;
+; Only one task at a time: the card has one address counter. The
+; interrupts can stay on.
+;____________________________________________________________
+    include "hardware.i"
+
+    section "CODE",code
+
+    xdef _screen_card_init
+    xdef _screen_card_clear
+    xdef _screen_card_flip
+    xdef _screen_card_scroll
+    xdef _screen_card_draw
+    xdef _screen_card_fill
+    xdef _screen_card_width
+    xdef _screen_card_height
+    xdef _font4x10
+
+GROUP               equ 8           ; Characters in one turn of the unrolled loop
+GROUP_SHIFT         equ 3
+CHARACTER_CODE      equ 14          ; Bytes of code for one of them
+FONT_CHARACTERS     equ 128         ; From one font row to the next, as in screen.c
+PALETTE_ENTRIES     equ 16
+COLORS_MADE_BIT     equ 8           ; In run_color: the tables are made
+
+; Registers relative to the data port, which is what A5 points at
+DATA                equ GFXBASE+GFXDATA
+ADDRHI              equ GFXADDRHI-GFXDATA
+ADDRLO              equ GFXADDRLO-GFXDATA
+
+;____________________________________________________________
+;
+; void screen_card_init(void)
+;
+; Set the mode and the colors, and clear the screen
+;____________________________________________________________
+_screen_card_init:
+    move.b #GFX_MODE_GRAPHICS,OREG+GFX_MODE
+    lea GFXBASE,a1
+    move.b #0,GFXIRQENABLE(a1)
+    move.b #0,GFXHSCROLLLO(a1)
+    move.b #0,GFXHSCROLLHI(a1)
+    move.b #0,GFXVSCROLL(a1)
+    move.b #1<<GFXCONTROL_MODE,control
+    move.b control,GFXCONTROL(a1)
+
+    move.b #0,GFXPALCONTROL(a1)     ; The palette to the CPU
+    move.b #0,GFXADDRHI(a1)
+    move.b #0,GFXADDRLO(a1)
+    lea palette(pc),a0
+    moveq #PALETTE_ENTRIES-1,d0
+.entry:
+    move.b (a0)+,GFXPALRED(a1)
+    move.b (a0)+,GFXPALDATA(a1)
+    dbra d0,.entry
+    move.b #1<<GFXPALCONTROL_DISPLAY,GFXPALCONTROL(a1)  ; Set 0, bank 0
+
+;____________________________________________________________
+;
+; void screen_card_clear(void)
+;
+; Both pages black, also the rows outside the picture
+;____________________________________________________________
+_screen_card_clear:
+    bsr.s .clearPage
+    bsr.s _screen_card_flip
+.clearPage:
+    lea DATA,a1
+    move.w #GFX_PAGE_ROWS-1,d0
+.row:
+    move.b d0,ADDRHI(a1)
+    move.b #0,ADDRLO(a1)
+    move.w #(GFX_ROW_BYTES/GROUP)-1,d1
+.bytes:
+    rept GROUP
+    move.b #0,(a1)
+    endr
+    dbra d1,.bytes
+    dbra d0,.row
+    rts
+
+;____________________________________________________________
+;
+; void screen_card_flip(void)
+;
+; Display the page that was drawn, and draw on the other. Not
+; synchronized with the picture: text that appears in the middle
+; of a frame is not seen as such
+;____________________________________________________________
+_screen_card_flip:
+    eor.b #1<<GFXCONTROL_PAGE,control
+    move.b control,GFXBASE+GFXCONTROL
+    rts
+
+;____________________________________________________________
+;
+; void screen_card_scroll(REG("d0") int y)
+;
+; The picture starts at pixel row y (0-255) of the page
+;____________________________________________________________
+_screen_card_scroll:
+    move.b d0,GFXBASE+GFXVSCROLL
+    rts
+
+;____________________________________________________________
+;
+; void screen_card_draw(REG("a0") const uint8_t *text, REG("d0") int count,
+;                       REG("d1") int column, REG("d2") int y,
+;                       REG("d3") int color, REG("a1") const uint8_t *font,
+;                       REG("d4") int height)
+;
+; Draw count (at least 1) characters from pixel row y of the page,
+; which wraps around at 256. color: background in the high nibble,
+; foreground in the low. font: for each of the height rows, the 4
+; pixels of FONT_CHARACTERS characters.
+;____________________________________________________________
+_screen_card_draw:
+    movem.l d2-d7/a2-a5,-(sp)
+    lea run_left,a2
+    lea run_right,a3
+    bset #COLORS_MADE_BIT,d3
+    cmp.w run_color,d3
+    beq.s .colorsMade
+    bsr make_colors
+.colorsMade:
+    lea DATA,a5
+    add.w d1,d1                     ; 2 bytes per character
+    subq.w #1,d4
+
+    ; The first turn draws the characters over a whole number of groups
+    move.w d0,d3
+    lsr.w #GROUP_SHIFT,d3           ; D3: whole groups after it
+    moveq #GROUP-1,d5
+    and.w d0,d5
+    mulu #CHARACTER_CODE,d5
+    lea .groupEnd(pc),a4
+    sub.w d5,a4                     ; A4: where the first turn starts
+    moveq #0,d5
+    moveq #0,d6
+.row:
+    move.b d2,ADDRHI(a5)
+    move.b d1,ADDRLO(a5)
+    move.w d3,d7
+    jmp (a4)
+.group:
+    rept GROUP                      ; CHARACTER_CODE bytes, 58 cycles each
+    move.b (a0)+,d5
+    move.b (a1,d5.w),d6
+    move.b (a2,d6.w),(a5)
+    move.b (a3,d6.w),(a5)
+    endr
+.groupEnd:
+    dbra d7,.group
+    sub.w d0,a0
+    lea FONT_CHARACTERS(a1),a1
+    addq.b #1,d2                    ; Byte: wraps around at the end of the page
+    dbra d4,.row
+    movem.l (sp)+,d2-d7/a2-a5
+    rts
+
+;____________________________________________________________
+;
+; void screen_card_fill(REG("d0") int count, REG("d1") int column,
+;                       REG("d2") int y, REG("d3") int color,
+;                       REG("d4") int height)
+;
+; Fill count (at least 1) characters with the background of color,
+; much faster than drawing spaces. The rest as screen_card_draw
+;____________________________________________________________
+_screen_card_fill:
+    movem.l d2-d5,-(sp)
+    lea DATA,a1
+    lsr.b #4,d3
+    move.b d3,d5
+    lsl.b #4,d5
+    or.b d5,d3                      ; D3: 2 background pixels
+    add.w d1,d1                     ; 2 bytes per character
+    subq.w #1,d4
+
+    ; The first turn fills the characters over a whole number of groups
+    moveq #GROUP-1,d5
+    and.w d0,d5
+    lsr.w #GROUP_SHIFT,d0           ; D0: whole groups after it
+    add.w d5,d5
+    add.w d5,d5                     ; 2 instructions of 2 bytes per character
+    lea .groupEnd(pc),a0
+    sub.w d5,a0                     ; A0: where the first turn starts
+.row:
+    move.b d2,ADDRHI(a1)
+    move.b d1,ADDRLO(a1)
+    move.w d0,d5
+    jmp (a0)
+.group:
+    rept GROUP*2
+    move.b d3,(a1)
+    endr
+.groupEnd:
+    dbra d5,.group
+    addq.b #1,d2                    ; Byte: wraps around at the end of the page
+    dbra d4,.row
+    movem.l (sp)+,d2-d5
+    rts
+
+;____________________________________________________________
+;
+; Make the tables from 4 pixels to their 2 bytes in a color
+;
+; Input:  D3.W: color, A2: run_left, A3: run_right
+; Uses:   D5-D7/A4
+;____________________________________________________________
+make_colors:
+    move.w d3,run_color
+    lea pair_bytes,a4
+    move.w d3,d5
+    lsr.b #4,d5                     ; D5: background
+    moveq #15,d6
+    and.w d3,d6                     ; D6: foreground
+    move.b d5,d7
+    lsl.b #4,d7
+    or.b d5,d7
+    move.b d7,(a4)                  ; %00
+    move.b d5,d7
+    lsl.b #4,d7
+    or.b d6,d7
+    move.b d7,1(a4)                 ; %01
+    move.b d6,d7
+    lsl.b #4,d7
+    or.b d5,d7
+    move.b d7,2(a4)                 ; %10
+    move.b d6,d7
+    lsl.b #4,d7
+    or.b d6,d7
+    move.b d7,3(a4)                 ; %11
+    moveq #15,d5
+.pixels:
+    move.w d5,d6
+    lsr.w #2,d6
+    move.b (a4,d6.w),(a2,d5.w)
+    moveq #3,d6
+    and.w d5,d6
+    move.b (a4,d6.w),(a3,d5.w)
+    dbra d5,.pixels
+    rts
+
+    cnop 0,2
+_screen_card_width:     dc.w GFX_ROW_BYTES*2
+_screen_card_height:    dc.w GFX_ROWS
+
+; $0RGB, 3 bits for each: black, red, green, brown, blue, magenta, cyan, light gray, and brighter
+palette:
+    dc.w $000,$500,$050,$520,$005,$505,$055,$555
+    dc.w $222,$722,$272,$772,$227,$727,$277,$777
+
+_font4x10:
+    include "../../../fonts/font4x10.i"
+    even
+
+    section "BSS",bss
+
+run_color:  ds.w 1                  ; The color run_left and run_right are for
+run_left:   ds.b 16
+run_right:  ds.b 16
+pair_bytes: ds.b 4                  ; 2 pixels in each combination of the colors
+control:    ds.b 1                  ; What is in GFXCONTROL: it can not be read
+    even

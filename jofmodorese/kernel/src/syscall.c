@@ -8,6 +8,7 @@
 #include "file_system.h"
 #include "loader.h"
 #include "clock.h"
+#include "devices/screen.h"
 
 typedef void (*Syscall)(void);       /* Each function takes its own registers */
 
@@ -48,6 +49,7 @@ const Syscall syscall_table[] = {
     [SYS_READ_RAW] = (Syscall)k_read_raw,
     [SYS_SET_ATTRIBUTES] = (Syscall)k_set_attributes,
     [SYS_STAT] = (Syscall)k_stat,
-    [SYS_SET_MODIFIED] = (Syscall)k_set_modified
+    [SYS_SET_MODIFIED] = (Syscall)k_set_modified,
+    [SYS_SET_SCREEN] = (Syscall)k_set_screen
 };
 const uint32_t syscall_count = sizeof(syscall_table) / sizeof(syscall_table[0]);

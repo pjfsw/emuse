@@ -53,6 +53,7 @@ static const Command commands[] = {
     { "kill",    command_kill },
     { "date",    command_date },
     { "uptime",  command_uptime },
+    { "screen",  command_screen },
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
