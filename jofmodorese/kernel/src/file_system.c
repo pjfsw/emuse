@@ -403,6 +403,25 @@ int k_rename(REG("d1") const char *path, REG("a1") const char *new_path) {
     return result;
 }
 
+int k_set_attributes(REG("d1") const char *path, REG("a1") int attributes, REG("d2") int mask) {
+    if ((path == NULL) || ((mask & ~(FILE_READ_ONLY | FILE_HIDDEN)) != 0)) {
+        return -EINVAL;
+    }
+    File *directory;
+    char name[FILE_NAME_SIZE];
+    int result = file_open_parent(path, &directory, name);
+    if (result < 0) {
+        return result;
+    }
+    if (directory->ops->set_attributes == NULL) {
+        result = -EROFS;
+    } else {
+        result = directory->ops->set_attributes(directory, name, attributes, mask);
+    }
+    directory->ops->close(directory);
+    return result;
+}
+
 int k_change_directory(REG("d1") const char *path) {
     if (path == NULL) {
         return -EINVAL;

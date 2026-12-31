@@ -36,6 +36,7 @@
 #define SYS_UPTIME_MILLISECONDS 26
 #define SYS_RENAME  27
 #define SYS_READ_RAW 28
+#define SYS_SET_ATTRIBUTES 29
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -193,6 +194,12 @@ INLINE_ASM("\ttrap\t#0");
 // -EBUSY if path is open, -EACCES if it is a read-only file, -EINVAL for
 // a directory moved into itself...
 #define sysrename(path, new_path) syscall2(SYS_RENAME,(int)(path),(void *)(new_path))
+
+// Change the attributes in mask (FILE_READ_ONLY and FILE_HIDDEN, see
+// directory_entry.h) of the file or directory at path to what they are in
+// attributes, and leave the others. Returns 0, or a negative error code:
+// -ENOENT, -EISDIR to make a directory read-only, -EROFS...
+#define syssetattributes(path, attributes, mask) syscall3(SYS_SET_ATTRIBUTES,(int)(path),(void *)(attributes),(mask))
 
 // The number of characters sysread can return from fd now, without
 // waiting: 0 if no key has been pressed. For programs that do something

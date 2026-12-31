@@ -104,6 +104,15 @@ int k_remove_directory(REG("d1") const char *path);
 int k_rename(REG("d1") const char *path, REG("a1") const char *new_path);
 
 /*
+ * The SYS_SET_ATTRIBUTES system call: change the attributes in mask
+ * (FILE_READ_ONLY, FILE_HIDDEN) of the file or directory path to those
+ * in attributes. Returns 0, -EINVAL for other bits in mask, -EISDIR for
+ * the root of a volume or to make a directory read-only, -EROFS if its
+ * file system can not change them, or an error from file_open_parent.
+ */
+int k_set_attributes(REG("d1") const char *path, REG("a1") int attributes, REG("d2") int mask);
+
+/*
  * The SYS_CHANGE_DIRECTORY system call: make path the current
  * directory of the task. Tasks it starts begin there too. Returns 0,
  * -ENOTDIR, or an error from file_open.

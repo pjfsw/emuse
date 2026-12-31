@@ -53,6 +53,9 @@ typedef struct {
     // the directories are on different volumes, -EINVAL for a name it can not hold or a directory moved
     // into itself, or another error
     int  (*rename)(struct File *directory, const char *name, struct File *new_directory, const char *new_name);
+    // Change the attributes in mask (FILE_READ_ONLY, FILE_HIDDEN) of name (one path component) in directory
+    // to those in attributes. Returns 0, -ENOENT, -EISDIR to make a directory read-only, or another error
+    int  (*set_attributes)(struct File *directory, const char *name, int attributes, int mask);
     // Finish writes and free the file. Returns 0, or an error from finishing (-EIO).
     // NULL: it is never freed (the console's File, shared by its tasks)
     int  (*close)(struct File *file);

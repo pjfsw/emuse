@@ -41,8 +41,15 @@ static void list_directory(const char *path, bool show_hidden) {
         }
         snprintf(size, sizeof(size), "%lu", entry.size);
         format_date(date, entry.modified);
-        // One line in one write: size (or Dir), date, name
-        printf("%*s  %*s  %s\n", SIZE_WIDTH, entry.is_directory ? "Dir" : size, DATE_WIDTH, date, entry.name);
+        // One line in one write: w for writable and h for hidden (as protect), size (or Dir), date, name
+        printf("%*s  %c%c %*s  %s\n",
+            SIZE_WIDTH,
+            entry.is_directory ? "Dir" : size,
+            entry.is_read_only ? '-' : 'w',
+            entry.is_hidden ? 'h' : '-',
+            DATE_WIDTH,
+            date,
+            entry.name);
     }
     if (result < 0) {
         print_error((*path != '\0') ? path : ".", result);

@@ -619,6 +619,7 @@ static int fat16_read_directory(File *file, DirectoryEntry *entry) {
         }
         entry->is_directory = is_directory_entry(raw);
         entry->is_hidden = ((raw[ENTRY_ATTRIBUTES] & ATTRIBUTE_HIDDEN) != 0);
+        entry->is_read_only = is_read_only_file(raw);
         entry->modified = get_entry_modified(raw);
         entry->size = entry->is_directory ? 0 : get_little_endian32(&raw[ENTRY_SIZE]);
     }
@@ -1682,6 +1683,41 @@ static int fat16_rename(File *directory, const char *name, File *new_directory, 
     return result;
 }
 
+/* Change the attributes in mask of name in directory. Only its entry changes, so it may be open */
+static int fat16_set_attributes(File *directory, const char *name, int attributes, int mask) {
+    Fat16File *fat_directory = (Fat16File *)directory;
+    Fat16Volume *volume = fat_directory->volume;
+    uint8_t raw[DIRECTORY_ENTRY_SIZE];
+    EntryPlace place;
+    uint8_t fat_attributes = 0;
+    uint8_t fat_mask = 0;
+    if ((mask & FILE_READ_ONLY) != 0) {
+        fat_mask |= ATTRIBUTE_READ_ONLY;
+        fat_attributes |= ((attributes & FILE_READ_ONLY) != 0) ? ATTRIBUTE_READ_ONLY : 0;
+    }
+    if ((mask & FILE_HIDDEN) != 0) {
+        fat_mask |= ATTRIBUTE_HIDDEN;
+        fat_attributes |= ((attributes & FILE_HIDDEN) != 0) ? ATTRIBUTE_HIDDEN : 0;
+    }
+
+    mutex_lock(&volume->lock);
+    int result = find_entry(fat_directory, name, raw, &place);
+    if (result == 0) {
+        result = -ENOENT;
+    } else if ((result == 1) && is_directory_entry(raw) && ((fat_mask & ATTRIBUTE_READ_ONLY) != 0)) {
+        result = -EISDIR;       // It would mean nothing: see is_read_only_file
+    } else if (result == 1) {
+        result = load_sector(volume, place.sector);
+        if (result == 0) {
+            uint8_t *entry = &volume->sector[place.offset];
+            entry[ENTRY_ATTRIBUTES] = (entry[ENTRY_ATTRIBUTES] & ~fat_mask) | fat_attributes;
+            result = write_sector(volume, place.sector, volume->sector);
+        }
+    }
+    mutex_unlock(&volume->lock);
+    return result;
+}
+
 static const FileOps fat16_file_ops = {
     .read = fat16_read,
     .write = fat16_write,
@@ -1695,6 +1731,7 @@ static const FileOps fat16_file_ops = {
     .unlink = fat16_unlink,
     .remove_directory = fat16_remove_directory,
     .rename = fat16_rename,
+    .set_attributes = fat16_set_attributes,
     .close = fat16_close
 };
 
