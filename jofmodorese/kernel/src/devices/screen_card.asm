@@ -1,7 +1,7 @@
 ;____________________________________________________________
 ;
 ; The graphics card as a text screen: 320x240 pixels, 16 colors,
-; and characters that are 4 pixels wide. All that touches the
+; and characters that are 4 or 6 pixels wide. All that touches the
 ; card is here, screen.c decides what to draw.
 ;
 ; The CPU can only write to the page that is not displayed. What
@@ -24,11 +24,17 @@
     xdef _screen_card_width
     xdef _screen_card_height
     xdef _font4x10
+    xdef _font6x8
+    xdef _font6x10
 
 GROUP               equ 8           ; Characters in one turn of the unrolled loop
 GROUP_SHIFT         equ 3
 CHARACTER_CODE      equ 14          ; Bytes of code for one of them
-FONT_CHARACTERS     equ 128         ; From one font row to the next, as in screen.c
+WIDE_CHARACTER_CODE equ 22          ; The same for 6 pixels
+WIDE_CELL_BYTES     equ 3
+FILL_GROUP          equ 16          ; Bytes in one turn of the loop that fills
+FILL_GROUP_SHIFT    equ 4
+FONT_CHARACTERS     equ 128         ; As in screen.c
 PALETTE_ENTRIES     equ 16
 COLORS_MADE_BIT     equ 8           ; In run_color: the tables are made
 
@@ -114,17 +120,20 @@ _screen_card_scroll:
 ;____________________________________________________________
 ;
 ; void screen_card_draw(REG("a0") const uint8_t *text, REG("d0") int count,
-;                       REG("d1") int column, REG("d2") int y,
+;                       REG("d1") int x, REG("d2") int y,
 ;                       REG("d3") int color, REG("a1") const uint8_t *font,
-;                       REG("d4") int height)
+;                       REG("d4") int height, REG("d5") int cell_bytes)
 ;
-; Draw count (at least 1) characters from pixel row y of the page,
-; which wraps around at 256. color: background in the high nibble,
-; foreground in the low. font: for each of the height rows, the 4
-; pixels of FONT_CHARACTERS characters.
+; Draw count (at least 1) characters from byte x (2 pixels each) and
+; pixel row y of the page, which wraps around at 256. color:
+; background in the high nibble, foreground in the low. cell_bytes:
+; bytes in a row of a character, 2 or 3. font: for each of the height
+; rows, the left 4 pixels of FONT_CHARACTERS characters. With 3 bytes,
+; then also the 2 pixels to the right of them.
 ;____________________________________________________________
 _screen_card_draw:
     movem.l d2-d7/a2-a5,-(sp)
+    move.w d5,character_bytes       ; make_colors uses the register
     lea run_left,a2
     lea run_right,a3
     bset #COLORS_MADE_BIT,d3
@@ -133,7 +142,6 @@ _screen_card_draw:
     bsr make_colors
 .colorsMade:
     lea DATA,a5
-    add.w d1,d1                     ; 2 bytes per character
     subq.w #1,d4
 
     ; The first turn draws the characters over a whole number of groups
@@ -141,6 +149,8 @@ _screen_card_draw:
     lsr.w #GROUP_SHIFT,d3           ; D3: whole groups after it
     moveq #GROUP-1,d5
     and.w d0,d5
+    cmp.w #WIDE_CELL_BYTES,character_bytes
+    beq .wide
     mulu #CHARACTER_CODE,d5
     lea .groupEnd(pc),a4
     sub.w d5,a4                     ; A4: where the first turn starts
@@ -167,13 +177,44 @@ _screen_card_draw:
     movem.l (sp)+,d2-d7/a2-a5
     rts
 
+    ; A1 is in the middle of the two tables of a row, so both are in reach
+.wide:
+    lea FONT_CHARACTERS/2(a1),a1
+    mulu #WIDE_CHARACTER_CODE,d5
+    lea .wideGroupEnd(pc),a4
+    sub.w d5,a4
+    moveq #0,d5
+    moveq #0,d6
+.wideRow:
+    move.b d2,ADDRHI(a5)
+    move.b d1,ADDRLO(a5)
+    move.w d3,d7
+    jmp (a4)
+.wideGroup:
+    rept GROUP                      ; WIDE_CHARACTER_CODE bytes, 90 cycles each
+    move.b (a0)+,d5
+    move.b -FONT_CHARACTERS/2(a1,d5.w),d6
+    move.b (a2,d6.w),(a5)
+    move.b (a3,d6.w),(a5)
+    move.b FONT_CHARACTERS/2(a1,d5.w),d6
+    move.b (a3,d6.w),(a5)           ; The table for the right 2 of 4 pixels
+    endr
+.wideGroupEnd:
+    dbra d7,.wideGroup
+    sub.w d0,a0
+    lea 2*FONT_CHARACTERS(a1),a1
+    addq.b #1,d2
+    dbra d4,.wideRow
+    movem.l (sp)+,d2-d7/a2-a5
+    rts
+
 ;____________________________________________________________
 ;
-; void screen_card_fill(REG("d0") int count, REG("d1") int column,
+; void screen_card_fill(REG("d0") int bytes, REG("d1") int x,
 ;                       REG("d2") int y, REG("d3") int color,
 ;                       REG("d4") int height)
 ;
-; Fill count (at least 1) characters with the background of color,
+; Fill bytes (at least 1) in each row with the background of color,
 ; much faster than drawing spaces. The rest as screen_card_draw
 ;____________________________________________________________
 _screen_card_fill:
@@ -183,15 +224,13 @@ _screen_card_fill:
     move.b d3,d5
     lsl.b #4,d5
     or.b d5,d3                      ; D3: 2 background pixels
-    add.w d1,d1                     ; 2 bytes per character
     subq.w #1,d4
 
-    ; The first turn fills the characters over a whole number of groups
-    moveq #GROUP-1,d5
+    ; The first turn fills the bytes over a whole number of groups
+    moveq #FILL_GROUP-1,d5
     and.w d0,d5
-    lsr.w #GROUP_SHIFT,d0           ; D0: whole groups after it
-    add.w d5,d5
-    add.w d5,d5                     ; 2 instructions of 2 bytes per character
+    lsr.w #FILL_GROUP_SHIFT,d0      ; D0: whole groups after it
+    add.w d5,d5                     ; An instruction of 2 bytes for each
     lea .groupEnd(pc),a0
     sub.w d5,a0                     ; A0: where the first turn starts
 .row:
@@ -200,7 +239,7 @@ _screen_card_fill:
     move.w d0,d5
     jmp (a0)
 .group:
-    rept GROUP*2
+    rept FILL_GROUP
     move.b d3,(a1)
     endr
 .groupEnd:
@@ -263,12 +302,19 @@ palette:
 _font4x10:
     include "../../../fonts/font4x10.i"
     even
+_font6x8:
+    include "../../../fonts/font6x8.i"
+    even
+_font6x10:
+    include "../../../fonts/font6x10.i"
+    even
 
     section "BSS",bss
 
 run_color:  ds.w 1                  ; The color run_left and run_right are for
 run_left:   ds.b 16
 run_right:  ds.b 16
+character_bytes: ds.w 1
 pair_bytes: ds.b 4                  ; 2 pixels in each combination of the colors
 control:    ds.b 1                  ; What is in GFXCONTROL: it can not be read
     even

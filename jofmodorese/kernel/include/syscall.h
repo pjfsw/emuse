@@ -227,9 +227,14 @@ INLINE_ASM("\ttrap\t#0");
 // of a timer tick (6.7 ms), and starts again from 0 after 49 days
 #define sysuptimemilliseconds() ((unsigned int)syscall0(SYS_UPTIME_MILLISECONDS))
 
-// Turn the graphics card as a text screen on (1) or off (0) for the
-// console: while it is on, it shows the same as the serial terminal. On
-// also clears it. Returns 0, or -ENOMEM.
-#define syssetscreen(is_on) syscall1(SYS_SET_SCREEN,(is_on))
+// Turn the graphics card as a text screen on for the console, with one of
+// the fonts, or off. While it is on, it shows the same as the serial
+// terminal. Another font also clears it. Returns 0, -ENOMEM, or -EINVAL
+// if there is no such font.
+#define SCREEN_OFF          0
+#define SCREEN_FONT_4X10    1       // 80x24 characters
+#define SCREEN_FONT_6X8     2       // 53x30
+#define SCREEN_FONT_6X10    3       // 53x24
+#define syssetscreen(font) syscall1(SYS_SET_SCREEN,(font))
 
 #endif

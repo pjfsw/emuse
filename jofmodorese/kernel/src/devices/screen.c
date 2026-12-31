@@ -1,5 +1,6 @@
 #include "screen.h"
 #include "errors.h"
+#include "syscall.h"
 #include "../console.h"
 #include "../char_device.h"
 #include "../allocator.h"
@@ -19,7 +20,7 @@
 #define PARAMETER_LIMIT 1000    // Larger numbers are not needed, and could overflow
 
 typedef struct {
-    uint16_t width;             // In pixels. screen_card_draw only draws 4
+    uint16_t width;             // In pixels: 4 or 6, what screen_card_draw can draw
     uint16_t height;
     uint8_t rows[];             // For each character, height bytes: bit 7 is the left pixel
 } Font;
@@ -29,13 +30,23 @@ void screen_card_init(void);
 void screen_card_clear(void);
 void screen_card_flip(void);
 void screen_card_scroll(REG("d0") int y);
-void screen_card_draw(REG("a0") const uint8_t *text, REG("d0") int count, REG("d1") int column, REG("d2") int y,
-                      REG("d3") int color, REG("a1") const uint8_t *font, REG("d4") int height);
-void screen_card_fill(REG("d0") int count, REG("d1") int column, REG("d2") int y, REG("d3") int color,
+void screen_card_draw(REG("a0") const uint8_t *text, REG("d0") int count, REG("d1") int x, REG("d2") int y,
+                      REG("d3") int color, REG("a1") const uint8_t *font, REG("d4") int height,
+                      REG("d5") int cell_bytes);
+void screen_card_fill(REG("d0") int bytes, REG("d1") int x, REG("d2") int y, REG("d3") int color,
                       REG("d4") int height);
 extern const uint16_t screen_card_width;
 extern const uint16_t screen_card_height;
 extern const Font font4x10;
+extern const Font font6x8;
+extern const Font font6x10;
+
+// By the SCREEN_FONT numbers in syscall.h
+static const Font *const fonts[] = {
+    [SCREEN_FONT_4X10] = &font4x10,
+    [SCREEN_FONT_6X8] = &font6x8,
+    [SCREEN_FONT_6X10] = &font6x10
+};
 
 // Codes that start with ESC [ move the cursor, clear or set colors, see
 // run_code. The others are skipped, so they are not seen as text
@@ -62,6 +73,7 @@ typedef struct {
     int columns;
     int rows;
     int font_height;
+    int cell_bytes;             // In a pixel row of a character: 2 pixels each
     int top;                    // The line at the top of the screen
     int scroll;                 // The pixel row of the page at the top of the screen
     bool has_scrolled;          // Since it was drawn
@@ -76,7 +88,7 @@ typedef struct {
     State state;
     int parameters[MAX_PARAMETERS]; // The numbers in a code: 0 if left out
     int parameter_count;        // The one being read is the last
-    uint8_t *font;              // For each pixel row, the 4 pixels of FONT_CHARACTERS characters
+    uint8_t *font;              // As screen_card_draw uses it, see make_font
     Line lines[];               // Then the characters, their colors and the font
 } Screen;
 
@@ -347,7 +359,8 @@ static void draw_text(Screen *screen, Line *line, int first, int end, int y) {
             next++;
         } while ((next < colors_end) && (*next == color));
         int count = next - start;
-        screen_card_draw(&line->characters[first], count, first, y, color, screen->font, screen->font_height);
+        screen_card_draw(&line->characters[first], count, first * screen->cell_bytes, y, color, screen->font,
+                         screen->font_height, screen->cell_bytes);
         first += count;
     }
 }
@@ -366,7 +379,7 @@ static void draw_changes(Screen *screen) {
             first = text_end;
         }
         if (first < end) {
-            screen_card_fill(end - first, first, y, NORMAL_COLOR, height);
+            screen_card_fill((end - first) * screen->cell_bytes, first * screen->cell_bytes, y, NORMAL_COLOR, height);
         }
         y += height;            // The card code only uses the low 8 bits
         line = next_line(screen, line);
@@ -379,13 +392,14 @@ static void draw_changes(Screen *screen) {
  */
 static void draw_cursor(Screen *screen, int y) {
     int column = cursor_column(screen);
+    int x = column * screen->cell_bytes;
     uint8_t *character = &screen->line->characters[column];
     int color = screen->line->colors[column];
     color = COLOR(color >> 4, color & 0x0f);        // The other way around
     if (*character == ' ') {
-        screen_card_fill(1, column, y, color, screen->font_height);
+        screen_card_fill(screen->cell_bytes, x, y, color, screen->font_height);
     } else {
-        screen_card_draw(character, 1, column, y, color, screen->font, screen->font_height);
+        screen_card_draw(character, 1, x, y, color, screen->font, screen->font_height, screen->cell_bytes);
     }
 }
 
@@ -432,17 +446,32 @@ static const CharDeviceOps screen_ops = {
     .write = screen_write
 };
 
-/* The pixels of all characters for one pixel row at a time, as screen_card_draw uses them */
+/* The size of the table from make_font */
+static int font_table_size(const Font *font) {
+    return FONT_CHARACTERS * font->height * ((font->width > 4) ? 2 : 1);
+}
+
+/*
+ * The pixels of all characters for one pixel row at a time, as
+ * screen_card_draw uses them: the left 4 of each character, then the 2
+ * after them if the font is 6 wide.
+ */
 static void make_font(uint8_t *table, const Font *font) {
-    for (int i = 0; i < (FONT_CHARACTERS * font->height); i++) {
+    int size = font_table_size(font);
+    int row_size = size / font->height;
+    for (int i = 0; i < size; i++) {
         table[i] = 0;
     }
     const uint8_t *source = font->rows;
     for (int c = FONT_FIRST; c <= FONT_LAST; c++) {
         uint8_t *pixels = &table[c];
         for (int row = 0; row < font->height; row++) {
-            *pixels = *source++ >> 4;
-            pixels += FONT_CHARACTERS;
+            pixels[0] = *source >> 4;
+            if (font->width > 4) {
+                pixels[FONT_CHARACTERS] = (*source >> 2) & 3;
+            }
+            source++;
+            pixels += row_size;
         }
     }
 }
@@ -453,7 +482,7 @@ static Screen *create_screen(const Font *font) {
     int rows = screen_card_height / font->height;
     int lines_size = rows * sizeof(Line);
     int characters_size = columns * rows;
-    Screen *screen = allocate_kernel(sizeof(Screen) + lines_size + (2 * characters_size) + (FONT_CHARACTERS * font->height));
+    Screen *screen = allocate_kernel(sizeof(Screen) + lines_size + (2 * characters_size) + font_table_size(font));
     if (screen == NULL) {
         return NULL;
     }
@@ -461,6 +490,7 @@ static Screen *create_screen(const Font *font) {
     screen->columns = columns;
     screen->rows = rows;
     screen->font_height = font->height;
+    screen->cell_bytes = font->width / 2;
     screen->top = 0;
     screen->scroll = 0;
     screen->has_scrolled = false;
@@ -484,18 +514,21 @@ static Screen *create_screen(const Font *font) {
     return screen;
 }
 
-int k_set_screen(REG("d1") int is_on) {
+int k_set_screen(REG("d1") int font_number) {
     Console *console = current->console;
     Screen *screen = NULL;
-    if (is_on) {
-        screen = create_screen(&font4x10);
+    if ((font_number < 0) || (font_number >= (int)(sizeof(fonts) / sizeof(fonts[0])))) {
+        return -EINVAL;
+    }
+    if (font_number != SCREEN_OFF) {
+        screen = create_screen(fonts[font_number]);
         if (screen == NULL) {
             return -ENOMEM;
         }
     }
     mutex_lock(&console->write_lock);       // Nobody writes to the old one now
     CharDevice *old = console->screen;
-    if (is_on) {
+    if (screen != NULL) {
         screen_card_init();
     } else if (old != NULL) {
         screen_card_clear();

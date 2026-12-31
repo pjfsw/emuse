@@ -8,8 +8,10 @@
  * written to the console, and the keys still come from the serial port.
  *
  * The SYS_SET_SCREEN system call: turn the screen of the task's console
- * on or off. Uses no memory while it is off. Returns 0, or -ENOMEM.
+ * on with a font (SCREEN_FONT_4X10...), or off with SCREEN_OFF. Uses no
+ * memory while it is off. Returns 0, -ENOMEM, or -EINVAL if there is no
+ * such font.
  */
-int k_set_screen(REG("d1") int is_on);
+int k_set_screen(REG("d1") int font_number);
 
 #endif

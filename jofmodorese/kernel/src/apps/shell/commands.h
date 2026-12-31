@@ -56,7 +56,7 @@ void command_kill(int argc, char *argv[]);
 /* date [YYYY-MM-DD HH:MM[:SS]]: show the time of day, or set it (two words) */
 void command_date(int argc, char *argv[]);
 
-/* screen <on|off>: show the console on the graphics card too */
+/* screen <on|4x10|6x8|6x10|off>: show the console on the graphics card too, on is with the 4x10 font */
 void command_screen(int argc, char *argv[]);
 
 /* uptime: show the time since boot */
