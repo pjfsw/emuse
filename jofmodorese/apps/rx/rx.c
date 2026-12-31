@@ -13,6 +13,9 @@
 // Before a file comes block 0, the header: its name, '\0' and its size as
 // text. The sender ends a file with EOT, and the files with an empty name.
 //
+// A file is received as TEMPORARY_NAME, and replaces an old one with its name
+// only when it is complete: a transfer that fails leaves the old file as it was.
+//
 // The console is the serial port, so nothing can be printed until the
 // sender is done: the result comes at the end.
 
@@ -23,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <syscall.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <path.h>
 
@@ -42,6 +46,8 @@
 #define QUIET_TIME          300     // Milliseconds without input: the sender has stopped
 #define BLOCK_ATTEMPTS      10
 #define HEADER_ATTEMPTS     90      // Two minutes to start the sender
+
+#define TEMPORARY_NAME      "rx-receiving.tmp"
 
 typedef enum {
     BLOCK_DATA,                 // In block and data_size
@@ -200,21 +206,37 @@ static bool parse_header(void) {
     return true;
 }
 
-/* Create the file called name, which must not exist. Returns NULL with failure set if it can not be done */
-static FILE *create_file(void) {
-    FILE *file = fopen(name, "r");
-    if (file != NULL) {
-        fclose(file);
-        failure = strerror(EEXIST);
-        return NULL;
+/* Can name be written: is it free, or a file to replace? Checked before the sender starts, to not find out at the end */
+static bool check_name(void) {
+    int error = sysopen(name, O_RDONLY);
+    if (error >= 0) {
+        int fd = error;
+        error = sysread(fd, block, 1);      // -EISDIR for a directory
+        sysclose(fd);
     }
-    if (errno == ENOENT) {
-        file = fopen(name, "w");
+    if ((error < 0) && (error != -ENOENT)) {
+        failure = strerror(-error);
+        return false;
     }
-    if (file == NULL) {
-        failure = strerror(errno);
+    return true;
+}
+
+/* Give the complete temporary file its name, in place of an old file */
+static void replace_file(void) {
+    int error = sysunlink(name);
+    bool is_removed = (error == 0);
+    if (is_removed || (error == -ENOENT)) {
+        error = sysrename(TEMPORARY_NAME, name);
     }
-    return file;
+    if (error == 0) {
+        return;
+    }
+    if (is_removed) {
+        failure = "Could not be renamed, it is in " TEMPORARY_NAME;     // The only copy: keep it
+    } else {
+        failure = strerror(-error);
+        sysunlink(TEMPORARY_NAME);
+    }
 }
 
 /* Receive the blocks of a file and write them. Returns the number of bytes. failure is set if it went wrong */
@@ -243,10 +265,14 @@ static int receive_data(FILE *file) {
     return received;
 }
 
-/* Receive the file that the header described. Nothing is left of it if it fails. Returns its size */
+/* Receive the file that the header described. If it fails, an old file is still there. Returns its size */
 static int receive_file(void) {
-    FILE *file = create_file();
+    if (!check_name()) {
+        return 0;
+    }
+    FILE *file = fopen(TEMPORARY_NAME, "w");
     if (file == NULL) {
+        failure = strerror(errno);
         return 0;
     }
     send(ACK);                      // For the header
@@ -255,7 +281,11 @@ static int receive_file(void) {
         failure = strerror(errno);
     }
     if (failure != NULL) {
-        sysunlink(name);
+        sysunlink(TEMPORARY_NAME);
+        return 0;
+    }
+    replace_file();
+    if (failure != NULL) {
         return 0;
     }
     send(ACK);                      // For EOT, now that the file is complete on the card
