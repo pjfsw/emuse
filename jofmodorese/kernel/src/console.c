@@ -37,30 +37,29 @@ int console_read(Console *con, char *buffer, int length) {
     return count;
 }
 
-static const char newline[] = "\r\n";
-
 void console_write(Console *con, const char *buffer, int length) {
-    CharDevice *device = con->device;
-    const char *end = buffer + length;
-    const char *start = buffer;     /* Not yet written */
     mutex_lock(&con->write_lock);
-    for (const char *p = buffer; p < end; p++) {
-        if (*p == '\n') {
-            if (p > start) {
-                device->ops->write(device, start, p - start);
-            }
-            device->ops->write(device, newline, 2);
-            start = p + 1;
-        }
-    }
-    if (end > start) {
-        device->ops->write(device, start, end - start);
-    }
-    if (con->screen != NULL) {
-        // Last: the serial port can send while the screen draws
-        con->screen->ops->write(con->screen, buffer, length);
+    con->device->ops->write(con->device, buffer, length);
+    mutex_unlock(&con->write_lock);
+}
+
+void console_override(Console *con, CharDevice *device) {
+    mutex_lock(&con->write_lock);
+    device->overridden = con->device;
+    con->device = device;           // One write to memory: the UART interrupt sees the old or the new one
+    mutex_unlock(&con->write_lock);
+}
+
+int console_restore(Console *con, CharDevice *device) {
+    int result = -EBUSY;
+    mutex_lock(&con->write_lock);
+    if (con->device == device) {
+        con->device = device->overridden;
+        device->overridden = NULL;
+        result = 0;
     }
     mutex_unlock(&con->write_lock);
+    return result;
 }
 
 void console_set_default(Console *con) {

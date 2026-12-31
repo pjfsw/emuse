@@ -2,6 +2,16 @@
 #define _LOADER_H
 
 #include "arch.h"
+#include "types.h"
+
+/*
+ * Load the hunk file at path into memory that belongs to owner: a pid,
+ * or that of a driver (see driver.h). Returns 0, with the address and the
+ * size of its first hunk in start and size, or a negative error code as
+ * k_run. The caller frees the memory, also after an error: it can be
+ * partly loaded.
+ */
+int load_file(const char *path, uint16_t owner, void **start, uint32_t *size);
 
 /*
  * The SYS_RUN system call: load the program in the hunk file at path

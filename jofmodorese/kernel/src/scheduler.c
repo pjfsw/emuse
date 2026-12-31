@@ -304,7 +304,7 @@ static uint16_t allocate_pid(void) {
     static uint16_t next_pid = 1;
     while (true) {
         uint16_t pid = next_pid++;
-        if (next_pid == 0) {    // Wrapped around
+        if (next_pid == OWNER_DRIVERS) {    // Start again: the pids from there on are not used
             next_pid = 1;
         }
         if (!pid_in_use(pid)) {

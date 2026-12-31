@@ -39,7 +39,9 @@
 #define SYS_SET_ATTRIBUTES 29
 #define SYS_STAT    30
 #define SYS_SET_MODIFIED 31
-#define SYS_SET_SCREEN 32
+#define SYS_LOAD_DEVICE 32
+#define SYS_UNLOAD_DEVICE 33
+#define SYS_CONTROL_DEVICE 34
 
 // The exit code of a task ended by syskill
 #define EXIT_KILLED (-9)
@@ -227,14 +229,23 @@ INLINE_ASM("\ttrap\t#0");
 // of a timer tick (6.7 ms), and starts again from 0 after 49 days
 #define sysuptimemilliseconds() ((unsigned int)syscall0(SYS_UPTIME_MILLISECONDS))
 
-// Turn the graphics card as a text screen on for the console, with one of
-// the fonts, or off. While it is on, it shows the same as the serial
-// terminal. Another font also clears it. Returns 0, -ENOMEM, or -EINVAL
-// if there is no such font.
-#define SCREEN_OFF          0
-#define SCREEN_FONT_4X10    1       // 80x24 characters
-#define SCREEN_FONT_6X8     2       // 53x30
-#define SCREEN_FONT_6X10    3       // 53x24
-#define syssetscreen(font) syscall1(SYS_SET_SCREEN,(font))
+// Load the device called name ("vga.device"), a driver, and start it. It is a
+// file in DEVS:, so name is not a path. It stays until it is unloaded, also
+// after this program has ended. Returns 0, or a negative error code:
+// -ENOENT, -EINVAL if name is a path, -ENOEXEC if it is not a driver, or
+// for another version of the kernel, -EEXIST if it is loaded already,
+// -ENXIO if the hardware is not there, -ENOMEM, -EAGAIN if there are too
+// many drivers...
+#define sysloaddevice(name) syscall1(SYS_LOAD_DEVICE,(int)(name))
+
+// Stop the device called name ("vga.device") and free all its memory.
+// Returns 0, -ENXIO if it is not loaded, or -EBUSY if another driver
+// depends on it: one that has overridden the console after it.
+#define sysunloaddevice(name) syscall1(SYS_UNLOAD_DEVICE,(int)(name))
+
+// Send a message to the device called name: what command and data (a
+// pointer) are is up to its driver. Returns its answer, or -ENXIO if it is
+// not loaded.
+#define syscontroldevice(name, command, data) syscall3(SYS_CONTROL_DEVICE,(int)(name),(void *)(data),(command))
 
 #endif

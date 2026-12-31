@@ -1,52 +1,37 @@
-#include "screen.h"
+#include "vga_device.h"
+#include "driver.h"
+#include "char_device.h"
 #include "errors.h"
-#include "syscall.h"
-#include "../console.h"
-#include "../char_device.h"
-#include "../allocator.h"
-#include "../scheduler.h"
+#include "arch.h"
+#include "types.h"
 
-#define FONT_CHARACTERS 128     // As in screen_card.asm
-#define FONT_FIRST      ' '     // The characters in a font
-#define FONT_LAST       '~'
+#define FONT_CHARACTERS 128     // As in vga_card.asm
 #define FOREGROUND      7       // Light gray, unless a code says something else
 #define BACKGROUND      0       // Black
 #define BRIGHT          8       // Added to the colors 0-7
 #define COLOR(foreground, background) ((uint8_t)(((background) << 4) | (foreground)))
 #define NORMAL_COLOR    COLOR(FOREGROUND, BACKGROUND)
+#define BLINK_FRAMES    30      // The cursor is on for half a second, then off as long
 #define TAB_WIDTH       8
 #define PAGE_ROWS_MASK  0xff    // The picture wraps around in a page of 256 pixel rows
 #define MAX_PARAMETERS  4       // Of a code: more are skipped
 #define PARAMETER_LIMIT 1000    // Larger numbers are not needed, and could overflow
 
-typedef struct {
-    uint16_t width;             // In pixels: 4 or 6, what screen_card_draw can draw
-    uint16_t height;
-    uint8_t rows[];             // For each character, height bytes: bit 7 is the left pixel
-} Font;
-
-// screen_card.asm
-void screen_card_init(void);
-void screen_card_clear(void);
-void screen_card_flip(void);
-void screen_card_scroll(REG("d0") int y);
-void screen_card_draw(REG("a0") const uint8_t *text, REG("d0") int count, REG("d1") int x, REG("d2") int y,
-                      REG("d3") int color, REG("a1") const uint8_t *font, REG("d4") int height,
-                      REG("d5") int cell_bytes);
-void screen_card_fill(REG("d0") int bytes, REG("d1") int x, REG("d2") int y, REG("d3") int color,
-                      REG("d4") int height);
-extern const uint16_t screen_card_width;
-extern const uint16_t screen_card_height;
-extern const Font font4x10;
-extern const Font font6x8;
-extern const Font font6x10;
-
-// By the SCREEN_FONT numbers in syscall.h
-static const Font *const fonts[] = {
-    [SCREEN_FONT_4X10] = &font4x10,
-    [SCREEN_FONT_6X8] = &font6x8,
-    [SCREEN_FONT_6X10] = &font6x10
-};
+// vga_card.asm
+void vga_card_init(void);
+void vga_card_clear(void);
+void vga_card_flip(void);
+void vga_card_scroll(REG("d0") int y);
+void vga_card_enable_interrupt(void);
+void vga_card_disable_interrupt(void);
+int vga_card_acknowledge_interrupt(void);
+void vga_card_draw(REG("a0") const uint8_t *text, REG("d0") int count, REG("d1") int x, REG("d2") int y,
+                   REG("d3") int color, REG("a1") const uint8_t *font, REG("d4") int height,
+                   REG("d5") int cell_bytes);
+void vga_card_fill(REG("d0") int bytes, REG("d1") int x, REG("d2") int y, REG("d3") int color,
+                   REG("d4") int height);
+extern const uint16_t vga_card_width;
+extern const uint16_t vga_card_height;
 
 // Codes that start with ESC [ move the cursor, clear or set colors, see
 // run_code. The others are skipped, so they are not seen as text
@@ -88,9 +73,18 @@ typedef struct {
     State state;
     int parameters[MAX_PARAMETERS]; // The numbers in a code: 0 if left out
     int parameter_count;        // The one being read is the last
-    uint8_t *font;              // As screen_card_draw uses it, see make_font
+    uint8_t *font;              // As vga_card_draw uses it, see make_font
     Line lines[];               // Then the characters, their colors and the font
 } Screen;
+
+static const KernelFunctions *kernel;
+static Screen *shown;           // NULL until there is a font
+
+// The cursor blinks from the interrupt, which can come at any time. It must
+// not touch the VGA card or the screen while is_drawing is set, by a task
+static volatile bool is_drawing;
+static bool is_cursor_on;
+static int blink_frames;        // Since it was turned on or off
 
 /* The line below line, or the first one of the ring after the last */
 static Line *next_line(Screen *screen, Line *line) {
@@ -184,7 +178,7 @@ static const char *put_text(Screen *screen, const char *text, const char *end) {
         if (c < ' ') {
             break;
         }
-        *character++ = (c <= FONT_LAST) ? c : '?';
+        *character++ = (c <= VGA_FONT_LAST) ? c : '?';
         *character_color++ = color;
         text++;
     }
@@ -359,7 +353,7 @@ static void draw_text(Screen *screen, Line *line, int first, int end, int y) {
             next++;
         } while ((next < colors_end) && (*next == color));
         int count = next - start;
-        screen_card_draw(&line->characters[first], count, first * screen->cell_bytes, y, color, screen->font,
+        vga_card_draw(&line->characters[first], count, first * screen->cell_bytes, y, color, screen->font,
                          screen->font_height, screen->cell_bytes);
         first += count;
     }
@@ -379,37 +373,60 @@ static void draw_changes(Screen *screen) {
             first = text_end;
         }
         if (first < end) {
-            screen_card_fill((end - first) * screen->cell_bytes, first * screen->cell_bytes, y, NORMAL_COLOR, height);
+            vga_card_fill((end - first) * screen->cell_bytes, first * screen->cell_bytes, y, NORMAL_COLOR, height);
         }
-        y += height;            // The card code only uses the low 8 bits
+        y += height;            // The VGA card code only uses the low 8 bits
         line = next_line(screen, line);
     }
 }
 
 /*
- * Draw the cursor over what is in its place, on the page that is not
- * displayed. An empty place is filled: that is most common, and faster.
+ * Draw the character at the cursor on the page that is not displayed, in
+ * inverse if the cursor is on. An empty place is filled: that is most
+ * common, and faster.
  */
-static void draw_cursor(Screen *screen, int y) {
+static void draw_cursor(Screen *screen, bool is_on) {
     int column = cursor_column(screen);
     int x = column * screen->cell_bytes;
+    int y = screen->scroll + (screen->row * screen->font_height);
     uint8_t *character = &screen->line->characters[column];
     int color = screen->line->colors[column];
-    color = COLOR(color >> 4, color & 0x0f);        // The other way around
+    if (is_on) {
+        color = COLOR(color >> 4, color & 0x0f);        // The other way around
+    }
     if (*character == ' ') {
-        screen_card_fill(screen->cell_bytes, x, y, color, screen->font_height);
+        vga_card_fill(screen->cell_bytes, x, y, color, screen->font_height);
     } else {
-        screen_card_draw(character, 1, x, y, color, screen->font, screen->font_height, screen->cell_bytes);
+        vga_card_draw(character, 1, x, y, color, screen->font, screen->font_height, screen->cell_bytes);
     }
 }
 
+/* The interrupt handler, 60 times a second */
+static int blink_cursor(void) {
+    if (!vga_card_acknowledge_interrupt()) {
+        return 0;
+    }
+    blink_frames++;
+    if ((blink_frames >= BLINK_FRAMES) && !is_drawing) {
+        blink_frames = 0;
+        is_cursor_on = !is_cursor_on;
+        draw_cursor(shown, is_cursor_on);
+        vga_card_flip();
+        draw_cursor(shown, is_cursor_on);
+    }
+    return 1;
+}
+
 /*
- * Only from console_write, which has the console's write_lock: that is
- * what keeps a second task away from the card. All of the text is put in
+ * Only one task at a time is here: the console has a lock for it. That is
+ * what keeps a second task away from the VGA card. All of the text is put in
  * the lines first and drawn after, so many lines only scroll once.
  */
 static void screen_write(REG("a0") CharDevice *device, REG("a1") const char *buffer, REG("d0") int length) {
     Screen *screen = (Screen *)device;
+    // First: the serial port sends while this draws
+    device->overridden->ops->write(device->overridden, buffer, length);
+    is_drawing = true;
     const char *end = buffer + length;
     int column = cursor_column(screen);
     mark_changed(screen->line, column, column + 1);     // Draw over the cursor
@@ -425,45 +442,58 @@ static void screen_write(REG("a0") CharDevice *device, REG("a1") const char *buf
             buffer = put_text(screen, buffer, end);
         }
     }
-    int cursor_y = screen->scroll + (screen->row * screen->font_height);
     draw_changes(screen);
-    draw_cursor(screen, cursor_y);
+    draw_cursor(screen, true);
     if (screen->has_scrolled) {
-        screen_card_scroll(screen->scroll);
+        vga_card_scroll(screen->scroll);
         screen->has_scrolled = false;
     }
-    screen_card_flip();
+    vga_card_flip();
     draw_changes(screen);       // The same on the other page
-    draw_cursor(screen, cursor_y);
+    draw_cursor(screen, true);
     for (int i = 0; i < screen->rows; i++) {
         screen->lines[i].first = 0;
         screen->lines[i].end = 0;
     }
+    is_cursor_on = true;        // Stays on while something is written
+    blink_frames = 0;
+    is_drawing = false;
 }
 
-// No throttle or unthrottle: the keys come from the serial port
+// The keys come from the device before
+
+static void screen_throttle(REG("a0") CharDevice *device) {
+    device->overridden->ops->throttle(device->overridden);
+}
+
+static void screen_unthrottle(REG("a0") CharDevice *device) {
+    device->overridden->ops->unthrottle(device->overridden);
+}
+
 static const CharDeviceOps screen_ops = {
-    .write = screen_write
+    .write = screen_write,
+    .throttle = screen_throttle,
+    .unthrottle = screen_unthrottle
 };
 
 /* The size of the table from make_font */
-static int font_table_size(const Font *font) {
+static int font_table_size(const VgaFont *font) {
     return FONT_CHARACTERS * font->height * ((font->width > 4) ? 2 : 1);
 }
 
 /*
  * The pixels of all characters for one pixel row at a time, as
- * screen_card_draw uses them: the left 4 of each character, then the 2
+ * vga_card_draw uses them: the left 4 of each character, then the 2
  * after them if the font is 6 wide.
  */
-static void make_font(uint8_t *table, const Font *font) {
+static void make_font(uint8_t *table, const VgaFont *font) {
     int size = font_table_size(font);
     int row_size = size / font->height;
     for (int i = 0; i < size; i++) {
         table[i] = 0;
     }
     const uint8_t *source = font->rows;
-    for (int c = FONT_FIRST; c <= FONT_LAST; c++) {
+    for (int c = VGA_FONT_FIRST; c <= VGA_FONT_LAST; c++) {
         uint8_t *pixels = &table[c];
         for (int row = 0; row < font->height; row++) {
             pixels[0] = *source >> 4;
@@ -477,12 +507,13 @@ static void make_font(uint8_t *table, const Font *font) {
 }
 
 /* An empty screen, not shown yet. Returns NULL if there is no memory */
-static Screen *create_screen(const Font *font) {
-    int columns = screen_card_width / font->width;
-    int rows = screen_card_height / font->height;
+static Screen *create_screen(const VgaFont *font) {
+    int columns = vga_card_width / font->width;
+    int rows = vga_card_height / font->height;
     int lines_size = rows * sizeof(Line);
     int characters_size = columns * rows;
-    Screen *screen = allocate_kernel(sizeof(Screen) + lines_size + (2 * characters_size) + font_table_size(font));
+    Screen *screen = kernel->allocate(&driver_header, sizeof(Screen) + lines_size + (2 * characters_size) +
+                                      font_table_size(font));
     if (screen == NULL) {
         return NULL;
     }
@@ -514,29 +545,56 @@ static Screen *create_screen(const Font *font) {
     return screen;
 }
 
-int k_set_screen(REG("d1") int font_number) {
-    Console *console = current->console;
-    Screen *screen = NULL;
-    if ((font_number < 0) || (font_number >= (int)(sizeof(fonts) / sizeof(fonts[0])))) {
+/* The VGA_SET_FONT message */
+static int set_font(const VgaFont *font) {
+    if ((font == NULL) || ((font->width != 4) && (font->width != 6)) ||
+        (font->height == 0) || (font->height > vga_card_height)) {
         return -EINVAL;
     }
-    if (font_number != SCREEN_OFF) {
-        screen = create_screen(fonts[font_number]);
-        if (screen == NULL) {
-            return -ENOMEM;
+    Screen *screen = create_screen(font);
+    if (screen == NULL) {
+        return -ENOMEM;
+    }
+    if (shown != NULL) {
+        int result = kernel->restore_console(&driver_header);
+        if (result < 0) {
+            kernel->free(&driver_header, screen);
+            return result;
         }
+        vga_card_disable_interrupt();
+        kernel->free(&driver_header, shown);
     }
-    mutex_lock(&console->write_lock);       // Nobody writes to the old one now
-    CharDevice *old = console->screen;
-    if (screen != NULL) {
-        screen_card_init();
-    } else if (old != NULL) {
-        screen_card_clear();
+    shown = screen;
+    vga_card_init();
+    is_cursor_on = false;
+    blink_frames = 0;
+    kernel->set_interrupt(&driver_header, blink_cursor);
+    vga_card_enable_interrupt();
+    return kernel->override_console(&driver_header, &screen->device);
+}
+
+// What driver_header.asm makes the DriverHeader of
+
+const char driver_name[] = VGA_DEVICE;
+
+int driver_start(const KernelFunctions *kernel_functions) {
+    kernel = kernel_functions;
+    return 0;                   // Later: -ENXIO if there is no VGA card
+}
+
+/* The console is restored, so nobody draws. The kernel frees the memory */
+void driver_stop(void) {
+    if (shown != NULL) {
+        vga_card_disable_interrupt();
+        vga_card_clear();
     }
-    console->screen = (CharDevice *)screen;
-    mutex_unlock(&console->write_lock);
-    if (old != NULL) {
-        free_kernel(old);
+}
+
+int driver_control(int command, void *data) {
+    switch (command) {
+    case VGA_SET_FONT:
+        return set_font(data);
+    default:
+        return -EINVAL;
     }
-    return 0;
 }

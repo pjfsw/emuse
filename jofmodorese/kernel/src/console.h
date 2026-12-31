@@ -12,13 +12,11 @@
  * A console is what a task reads keys from and writes text to. The
  * console layer is generic: the input buffer and the waiting are here,
  * the output and the flow control are done by the driver that owns the
- * console (serial now, later a screen driver with several consoles).
- * With a screen, the same output is shown there too.
+ * console: the serial port, unless another device has taken its place.
  */
 typedef struct Console {
     Input input;                /* MUST be first: console_input passes the Console as the Input */
     CharDevice *device;         /* Output and flow control */
-    CharDevice *screen;         // Shows the output too, NULL when it is off. Changed with write_lock held
     Mutex write_lock;           /* One console_write at a time: output is never mixed */
     bool throttled;             /* throttle called, unthrottle not yet */
     File file;                  // fds 0, 1 and 2 of its tasks, see console_file
@@ -42,12 +40,26 @@ int console_read(Console *con, char *buffer, int length);
 int console_read_raw(Console *con, char *buffer, int length);
 
 /*
- * Output through the driver, '\n' is sent as "\r\n", and to the screen
- * if it is on, which gets the text as it is. The whole buffer
+ * Output through the driver, which makes a new line of '\n'. The whole buffer
  * goes out before another task's output can start. Only from task
  * context: waits when the driver has no room.
  */
 void console_write(Console *con, const char *buffer, int length);
+
+/*
+ * Let device take the place of the console's device, which it can still
+ * reach as device->overridden: to pass on what is written, so both have
+ * it, and throttle and unthrottle, as the keys come from there. Only from
+ * task context.
+ */
+void console_override(Console *con, CharDevice *device);
+
+/*
+ * Put back the device that device has overridden. Afterwards no task is
+ * in a function of device. Returns 0, or -EBUSY if it is not the last one
+ * that has overridden the console. Only from task context.
+ */
+int console_restore(Console *con, CharDevice *device);
 
 /* The console of tasks created by the kernel itself (no parent task) */
 void console_set_default(Console *con);

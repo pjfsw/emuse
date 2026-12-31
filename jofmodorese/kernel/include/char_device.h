@@ -13,13 +13,14 @@
 struct CharDevice;
 
 typedef struct {
-    void (*write)(REG("a0") struct CharDevice *device, REG("a1") const char *buffer, REG("d0") int length); /* Output all of it, may wait for room */
-    void (*throttle)(REG("a0") struct CharDevice *device);                  /* Input nearly full: stop the sender */
+    void (*write)(REG("a0") struct CharDevice *device, REG("a1") const char *buffer, REG("d0") int length); /* Output all of it, may wait for room. '\n' is a new line */
+    void (*throttle)(REG("a0") struct CharDevice *device);                  /* Input nearly full: stop the sender. From an interrupt handler */
     void (*unthrottle)(REG("a0") struct CharDevice *device);                /* Room again: let the sender go on */
 } CharDeviceOps;
 
 typedef struct CharDevice {
     const CharDeviceOps *ops;
+    struct CharDevice *overridden;  // The one this device has taken the place of, or NULL. Set by the kernel
 } CharDevice;
 
 #endif

@@ -13,10 +13,10 @@ void uart_rts_off(REG("a0") CharDevice *device);
 static WaitQueue tx_queue;      /* Tasks waiting for room in the transmit buffer */
 
 /*
- * Only from task context: waits when the transmit buffer is full.
+ * Send length bytes as they are. Waits when the transmit buffer is full.
  * Copies in chunks, so that interrupts are never off for long.
  */
-static void serial_write(REG("a0") CharDevice *device, REG("a1") const char *buffer, REG("d0") int length) {
+static void send(const char *buffer, int length) {
     while (length > 0) {
         int chunk = length < SERIAL_WRITE_CHUNK ? length : SERIAL_WRITE_CHUNK;
         uint16_t sr = irq_save();   /* The interrupt must not make room between the check and wait_on */
@@ -28,6 +28,20 @@ static void serial_write(REG("a0") CharDevice *device, REG("a1") const char *buf
         buffer += copied;
         length -= copied;
     }
+}
+
+/* Only from task context. A terminal needs "\r\n" for a new line, so that is what '\n' is sent as */
+static void serial_write(REG("a0") CharDevice *device, REG("a1") const char *buffer, REG("d0") int length) {
+    const char *end = buffer + length;
+    const char *start = buffer;     // Not yet sent
+    for (const char *p = buffer; p < end; p++) {
+        if (*p == '\n') {
+            send(start, p - start);
+            send("\r\n", 2);
+            start = p + 1;
+        }
+    }
+    send(start, end - start);
 }
 
 static const CharDeviceOps serial_ops = {

@@ -9,6 +9,8 @@
     xref _panic_frame
     xref _panic_stack_top
     xref _task_fault
+    xref _driver_interrupt
+    xref _scheduler_interrupt_exit
 
 SR_SUPERVISOR_BIT equ 5         ; S in the high byte of SR (bit 13)
 KERNEL_SR equ $2200             ; Supervisor, timer and UART accepted: as in a system call
@@ -69,7 +71,7 @@ _vectors_configure:
     move.l #line_f_isr,$2c.w
     move.l #spurious_isr,$60.w
 
-    lea dummy_isr(pc),a0
+    lea driver_isr(pc),a0
     move.l a0,IRQV_BLANK.w
     move.l (sp)+,a0
     move.l trap0_handler(a0),$80.w 
@@ -161,9 +163,21 @@ panic_handler:
 .halt:
     bra.s .halt
 
-dummy_isr:
-    move.b d0,GFXBASE+GFXIRQACK ; The graphics card: without this it interrupts forever
-    rte
+;____________________________________________________________
+;
+; The expansion port (level 4): for the loaded drivers. If it is
+; none of theirs, the graphics card can have been left with its
+; interrupt on, and without the acknowledge that goes on forever
+;____________________________________________________________
+driver_isr:
+    movem.l d0-d1/a0-a1,-(sp)       ; Scratch registers of C functions
+    jsr _driver_interrupt
+    tst.l d0
+    bne.s .done
+    move.b d0,GFXBASE+GFXIRQACK
+.done:
+    movem.l (sp)+,d0-d1/a0-a1
+    jmp _scheduler_interrupt_exit   ; rte, or a switch to a task woken here
 
 msg_bus_error:
     dc.b "Bus error",0

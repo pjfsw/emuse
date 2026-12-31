@@ -13,4 +13,7 @@ size_t kstrlen(const char *s);
  */
 size_t kstrlcpy(char *dst, const char *src, size_t size);
 
+/* True if the strings are the same */
+bool kstrequal(const char *a, const char *b);
+
 #endif

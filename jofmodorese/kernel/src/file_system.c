@@ -37,7 +37,9 @@ typedef struct {
 
 // Fixed for now. Later: changed with an assign command
 static const Assign assigns[] = {
-    { "BIN", "SD0:bin" }
+    { "BIN", "SD0:bin" },
+    { "DEVS", "SD0:devs" },         // Drivers
+    { "FONTS", "SD0:fonts" }
 };
 
 #define ASSIGN_COUNT (sizeof(assigns) / sizeof(assigns[0]))

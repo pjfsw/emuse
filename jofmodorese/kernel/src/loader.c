@@ -271,18 +271,55 @@ static int copy_arguments(char *const argv[], uint16_t owner, char ***copy) {
     return words;
 }
 
+/* Open the file at path for loading */
+static int open_file(const char *path, File **file) {
+    int result = file_open(path, file);
+    if (result < 0) {
+        return result;
+    }
+    if ((*file)->is_directory) {
+        (*file)->ops->close(*file);
+        return -EISDIR;
+    }
+    return 0;
+}
+
+/* Load all of file into memory that belongs to owner, and close it */
+static int load_hunks(Program *program, File *file, uint16_t owner) {
+    program->file = file;
+    program->owner = owner;
+    program->count = 0;
+    int result = read_header(program);
+    if (result == 0) {
+        result = read_hunks(program);
+    }
+    file->ops->close(file);
+    return result;
+}
+
+int load_file(const char *path, uint16_t owner, void **start, uint32_t *size) {
+    File *file;
+    int result = open_file(path, &file);
+    if (result < 0) {
+        return result;
+    }
+    Program program;
+    result = load_hunks(&program, file, owner);
+    if (result == 0) {
+        *start = program.hunks[0];
+        *size = program.sizes[0];
+    }
+    return result;
+}
+
 int k_run(REG("d1") const char *path, REG("a1") char *const argv[]) {
     if ((path == NULL) || (argv == NULL)) {
         return -EINVAL;
     }
     File *file;
-    int result = file_open(path, &file);
+    int result = open_file(path, &file);
     if (result < 0) {
         return result;
-    }
-    if (file->is_directory) {
-        file->ops->close(file);
-        return -EISDIR;
     }
 
     Task *task = task_create_stopped(base_name(path));
@@ -291,14 +328,7 @@ int k_run(REG("d1") const char *path, REG("a1") char *const argv[]) {
         return -EAGAIN;
     }
     Program program;
-    program.file = file;
-    program.owner = task->id;
-    program.count = 0;
-    result = read_header(&program);
-    if (result == 0) {
-        result = read_hunks(&program);
-    }
-    file->ops->close(file);
+    result = load_hunks(&program, file, task->id);
 
     // The words, copied into the program's memory: the caller's may be gone when it reads them
     char **arguments = NULL;

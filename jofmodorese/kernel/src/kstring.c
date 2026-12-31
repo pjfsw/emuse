@@ -20,3 +20,11 @@ size_t kstrlcpy(char *dst, const char *src, size_t size) {
     }
     return len;
 }
+
+bool kstrequal(const char *a, const char *b) {
+    while ((*a != '\0') && (*a == *b)) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}

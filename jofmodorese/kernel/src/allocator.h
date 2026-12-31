@@ -32,6 +32,12 @@ void free_kernel(void *address);
  */
 void *allocate_for_task(size_t size, uint16_t owner);
 
+/* Free a block that belongs to owner. Not with interrupts disabled */
+void free_for_task(void *address, uint16_t owner);
+
+/* Loaded drivers own memory too: owners from here on are theirs, not pids */
+#define OWNER_DRIVERS 0xFFF0
+
 /*
  * Free every block that owner (a pid) allocated. Called when a task
  * exits, so memory it did not free is not lost. Takes the allocator's

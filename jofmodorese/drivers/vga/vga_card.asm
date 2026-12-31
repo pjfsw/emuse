@@ -1,31 +1,31 @@
 ;____________________________________________________________
 ;
-; The graphics card as a text screen: 320x240 pixels, 16 colors,
+; The VGA card as a text screen: 320x240 pixels, 16 colors,
 ; and characters that are 4 or 6 pixels wide. All that touches the
-; card is here, screen.c decides what to draw.
+; VGA card is here, vga.c decides what to draw.
 ;
 ; The CPU can only write to the page that is not displayed. What
-; is drawn must be drawn again after screen_card_flip, to have
+; is drawn must be drawn again after vga_card_flip, to have
 ; both pages the same.
 ;
-; Only one task at a time: the card has one address counter. The
+; Only one task at a time: the VGA card has one address counter. The
 ; interrupts can stay on.
 ;____________________________________________________________
     include "hardware.i"
 
     section "CODE",code
 
-    xdef _screen_card_init
-    xdef _screen_card_clear
-    xdef _screen_card_flip
-    xdef _screen_card_scroll
-    xdef _screen_card_draw
-    xdef _screen_card_fill
-    xdef _screen_card_width
-    xdef _screen_card_height
-    xdef _font4x10
-    xdef _font6x8
-    xdef _font6x10
+    xdef _vga_card_init
+    xdef _vga_card_clear
+    xdef _vga_card_flip
+    xdef _vga_card_scroll
+    xdef _vga_card_enable_interrupt
+    xdef _vga_card_disable_interrupt
+    xdef _vga_card_acknowledge_interrupt
+    xdef _vga_card_draw
+    xdef _vga_card_fill
+    xdef _vga_card_width
+    xdef _vga_card_height
 
 GROUP               equ 8           ; Characters in one turn of the unrolled loop
 GROUP_SHIFT         equ 3
@@ -34,7 +34,7 @@ WIDE_CHARACTER_CODE equ 22          ; The same for 6 pixels
 WIDE_CELL_BYTES     equ 3
 FILL_GROUP          equ 16          ; Bytes in one turn of the loop that fills
 FILL_GROUP_SHIFT    equ 4
-FONT_CHARACTERS     equ 128         ; As in screen.c
+FONT_CHARACTERS     equ 128         ; As in vga.c
 PALETTE_ENTRIES     equ 16
 COLORS_MADE_BIT     equ 8           ; In run_color: the tables are made
 
@@ -45,11 +45,11 @@ ADDRLO              equ GFXADDRLO-GFXDATA
 
 ;____________________________________________________________
 ;
-; void screen_card_init(void)
+; void vga_card_init(void)
 ;
 ; Set the mode and the colors, and clear the screen
 ;____________________________________________________________
-_screen_card_init:
+_vga_card_init:
     move.b #GFX_MODE_GRAPHICS,OREG+GFX_MODE
     lea GFXBASE,a1
     move.b #0,GFXIRQENABLE(a1)
@@ -72,13 +72,13 @@ _screen_card_init:
 
 ;____________________________________________________________
 ;
-; void screen_card_clear(void)
+; void vga_card_clear(void)
 ;
 ; Both pages black, also the rows outside the picture
 ;____________________________________________________________
-_screen_card_clear:
+_vga_card_clear:
     bsr.s .clearPage
-    bsr.s _screen_card_flip
+    bsr.s _vga_card_flip
 .clearPage:
     lea DATA,a1
     move.w #GFX_PAGE_ROWS-1,d0
@@ -96,33 +96,70 @@ _screen_card_clear:
 
 ;____________________________________________________________
 ;
-; void screen_card_flip(void)
+; void vga_card_flip(void)
 ;
 ; Display the page that was drawn, and draw on the other. Not
 ; synchronized with the picture: text that appears in the middle
 ; of a frame is not seen as such
 ;____________________________________________________________
-_screen_card_flip:
+_vga_card_flip:
     eor.b #1<<GFXCONTROL_PAGE,control
     move.b control,GFXBASE+GFXCONTROL
     rts
 
 ;____________________________________________________________
 ;
-; void screen_card_scroll(REG("d0") int y)
+; void vga_card_scroll(REG("d0") int y)
 ;
 ; The picture starts at pixel row y (0-255) of the page
 ;____________________________________________________________
-_screen_card_scroll:
+_vga_card_scroll:
     move.b d0,GFXBASE+GFXVSCROLL
     rts
 
 ;____________________________________________________________
 ;
-; void screen_card_draw(REG("a0") const uint8_t *text, REG("d0") int count,
-;                       REG("d1") int x, REG("d2") int y,
-;                       REG("d3") int color, REG("a1") const uint8_t *font,
-;                       REG("d4") int height, REG("d5") int cell_bytes)
+; void vga_card_enable_interrupt(void)
+;
+; Interrupt at the first row after the picture, 60 times a second
+;____________________________________________________________
+_vga_card_enable_interrupt:
+    lea GFXBASE,a0
+    move.b #GFX_ROW_FIRST_BLANK,GFXIRQROW(a0)
+    move.b #0,GFXIRQACK(a0)         ; An old one can be waiting
+    move.b #1<<GFXIRQENABLE_INTENA,GFXIRQENABLE(a0)
+    rts
+
+;____________________________________________________________
+;
+; void vga_card_disable_interrupt(void)
+;____________________________________________________________
+_vga_card_disable_interrupt:
+    move.b #0,GFXBASE+GFXIRQENABLE
+    rts
+
+;____________________________________________________________
+;
+; int vga_card_acknowledge_interrupt(void)
+;
+; Returns 0 if the VGA card has not interrupted, otherwise 1, and
+; then it is acknowledged
+;____________________________________________________________
+_vga_card_acknowledge_interrupt:
+    moveq #0,d0
+    btst #IREG_GFXIN0,IREG          ; Low when it has
+    bne.s .notMine
+    move.b d0,GFXBASE+GFXIRQACK
+    moveq #1,d0
+.notMine:
+    rts
+
+;____________________________________________________________
+;
+; void vga_card_draw(REG("a0") const uint8_t *text, REG("d0") int count,
+;                    REG("d1") int x, REG("d2") int y,
+;                    REG("d3") int color, REG("a1") const uint8_t *font,
+;                    REG("d4") int height, REG("d5") int cell_bytes)
 ;
 ; Draw count (at least 1) characters from byte x (2 pixels each) and
 ; pixel row y of the page, which wraps around at 256. color:
@@ -131,7 +168,7 @@ _screen_card_scroll:
 ; rows, the left 4 pixels of FONT_CHARACTERS characters. With 3 bytes,
 ; then also the 2 pixels to the right of them.
 ;____________________________________________________________
-_screen_card_draw:
+_vga_card_draw:
     movem.l d2-d7/a2-a5,-(sp)
     move.w d5,character_bytes       ; make_colors uses the register
     lea run_left,a2
@@ -210,14 +247,14 @@ _screen_card_draw:
 
 ;____________________________________________________________
 ;
-; void screen_card_fill(REG("d0") int bytes, REG("d1") int x,
-;                       REG("d2") int y, REG("d3") int color,
-;                       REG("d4") int height)
+; void vga_card_fill(REG("d0") int bytes, REG("d1") int x,
+;                    REG("d2") int y, REG("d3") int color,
+;                    REG("d4") int height)
 ;
 ; Fill bytes (at least 1) in each row with the background of color,
-; much faster than drawing spaces. The rest as screen_card_draw
+; much faster than drawing spaces. The rest as vga_card_draw
 ;____________________________________________________________
-_screen_card_fill:
+_vga_card_fill:
     movem.l d2-d5,-(sp)
     lea DATA,a1
     lsr.b #4,d3
@@ -291,23 +328,13 @@ make_colors:
     rts
 
     cnop 0,2
-_screen_card_width:     dc.w GFX_ROW_BYTES*2
-_screen_card_height:    dc.w GFX_ROWS
+_vga_card_width:     dc.w GFX_ROW_BYTES*2
+_vga_card_height:    dc.w GFX_ROWS
 
 ; $0RGB, 3 bits for each: black, red, green, brown, blue, magenta, cyan, light gray, and brighter
 palette:
     dc.w $000,$500,$050,$520,$005,$505,$055,$555
     dc.w $222,$722,$272,$772,$227,$727,$277,$777
-
-_font4x10:
-    include "../../../fonts/font4x10.i"
-    even
-_font6x8:
-    include "../../../fonts/font6x8.i"
-    even
-_font6x10:
-    include "../../../fonts/font6x10.i"
-    even
 
     section "BSS",bss
 
