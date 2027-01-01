@@ -24,7 +24,8 @@ static void clearProgress(void) {
 
 // size is that of the file, to show the progress, or 0 to not show it
 static int readLines(Text *text, int fd, const char *path, int size) {
-    int length = 0;
+    char *next = line;          // Where the next character of the line goes
+    char *const lineEnd = &line[MAX_LINE_LENGTH - 1];
     int count;
     int done = 0;
     int shownSteps = -1;
@@ -39,30 +40,33 @@ static int readLines(Text *text, int fd, const char *path, int size) {
                 shownSteps = steps;
             }
         }
-        for (int i = 0; i < count; i++) {
-            char c = buffer[i];
+        // Done for every character in the file, so each test in here costs time
+        const char *const bufferEnd = &buffer[count];
+        for (const char *from = buffer; from < bufferEnd; from++) {
+            unsigned char c = *from;
 
-            if (c == '\n') {
-                line[length] = '\0';
-                fits = appendLine(text, line) && fits;
-                length = 0;
-                continue;
+            if ((c < ' ') || (c >= 0x80)) {     // Only a few are: the rest pass with these two tests
+                if (c == '\n') {
+                    *next = '\0';
+                    fits = appendLine(text, line) && fits;
+                    next = line;
+                    continue;
+                }
+                if (c == '\r') {
+                    continue;
+                }
+                if (c == '\t') {
+                    c = ' ';
+                } else if (c >= 0x80) {
+                    c = '?';
+                }
             }
-            if (c == '\r') {
-                continue;
-            }
-            if (c == '\t') {
-                c = ' ';
-            }
-            if ((unsigned char)c >= 0x80) {
-                c = '?';
-            }
-            line[length++] = c;
+            *next++ = c;
 
-            if (length == MAX_LINE_LENGTH - 1) {
-                line[length] = '\0';
+            if (next == lineEnd) {
+                *next = '\0';
                 appendLine(text, line);
-                length = 0;
+                next = line;
                 fits = false;   // The rest of it becomes another line
             }
         }
@@ -70,8 +74,8 @@ static int readLines(Text *text, int fd, const char *path, int size) {
     if (count < 0) {
         return -errno;
     }
-    if (length > 0) {
-        line[length] = '\0';    // The last line has no newline
+    if (next > line) {
+        *next = '\0';           // The last line has no newline
         fits = appendLine(text, line) && fits;
     }
     return fits ? 0 : LOAD_DOES_NOT_FIT;

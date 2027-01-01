@@ -16,6 +16,7 @@ set(ASM_SOURCES
     arch/m68k/irq.asm
     src/devices/uart.asm
     ../libc/arch/m68k/div.asm
+    ../libc/arch/m68k/memory.asm
 )
 
 set(C_SOURCES

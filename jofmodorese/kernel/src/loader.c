@@ -4,6 +4,7 @@
 #include "allocator.h"
 #include "kstring.h"
 #include "errors.h"
+#include "string.h"
 
 // The Amiga hunk format, as vlink -bamigahunk writes it (tools/hunkdump.py
 // shows a file the same way). All numbers are 32-bit big endian, as the
@@ -98,9 +99,7 @@ static int read_header(Program *program) {
         if (hunk == NULL) {
             return -ENOMEM;     // What was allocated goes with the task
         }
-        for (uint32_t byte = 0; byte < size; byte++) {
-            hunk[byte] = 0;
-        }
+        memset(hunk, 0, size);  // In assembly: a program can have hundreds of KB of BSS
         program->hunks[i] = hunk;
         program->sizes[i] = size;
     }
