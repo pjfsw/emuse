@@ -16,6 +16,7 @@ set(PROGRAM_LIBC_SOURCES
     ${PROGRAM_LIBC_DIR}/src/string.c
     ${PROGRAM_LIBC_DIR}/src/stdio.c
     ${PROGRAM_LIBC_DIR}/src/file.c
+    ${PROGRAM_LIBC_DIR}/src/keys.c
     ${PROGRAM_LIBC_DIR}/src/line_editor.c
     ${PROGRAM_LIBC_DIR}/src/printf.c
     ${PROGRAM_LIBC_DIR}/src/stdlib.c

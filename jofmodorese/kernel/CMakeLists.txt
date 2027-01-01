@@ -61,6 +61,7 @@ set(C_SOURCES
     ../libc/src/string.c
     ../libc/src/stdio.c
     ../libc/src/printf.c
+    ../libc/src/keys.c
     ../libc/src/line_editor.c
     ../libc/src/unistd.c
     ../libc/src/getopt.c

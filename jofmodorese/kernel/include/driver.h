@@ -17,7 +17,7 @@
  */
 
 #define DRIVER_MAGIC    0x70FF4E75  // "moveq #-1,d0" and "rts": run as a program, it just exits
-#define DRIVER_VERSION  1           // Of this interface. Changed when an older driver would not work
+#define DRIVER_VERSION  2           // Of this interface. Changed with it: a driver must not call what an older kernel does not have
 
 struct DriverHeader;
 struct CharDevice;                  // char_device.h
@@ -35,7 +35,8 @@ typedef int (*InterruptHandler)(void);
 
 /*
  * What a driver can use from the kernel. driver is its own header. Not
- * from an interrupt handler: these can wait for another task.
+ * from an interrupt handler, except add_input: they can wait for another
+ * task.
  */
 typedef struct KernelFunctions {
     // Memory for the driver, NULL if there is no room. What it has not freed when it is unloaded is freed then
@@ -59,6 +60,12 @@ typedef struct KernelFunctions {
     // which is also done when the driver is unloaded. Turn the interrupt
     // on in the hardware after this, and off before it is taken away
     void (*set_interrupt)(const struct DriverHeader *driver, InterruptHandler handler);
+
+    // Give the console input, as if it had been typed: keys, or the answer
+    // of a terminal to an ANSI code. All of it together, with no key from
+    // elsewhere in between. Returns 0, or -EAGAIN if there is no room, and
+    // then none of it was given. This one is also for interrupt handlers
+    int (*add_input)(const struct DriverHeader *driver, const char *characters, int count);
 } KernelFunctions;
 
 typedef struct DriverHeader {

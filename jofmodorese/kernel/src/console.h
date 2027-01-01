@@ -30,6 +30,13 @@ typedef struct Console {
 void console_input(REG("a0") Console *con, REG("d0") uint8_t c);
 
 /*
+ * As if count characters had been received, all right after each other:
+ * no key gets in between. Returns 0, or -EAGAIN if there is no room for all
+ * of them, and then there is none of them. From a task or an interrupt
+ */
+int console_add_input(Console *con, const char *characters, int count);
+
+/*
  * Wait until there is input, then read what is available, up to length
  * characters. Enter ('\r') is read as '\n'. Returns the number read.
  * Only from task context

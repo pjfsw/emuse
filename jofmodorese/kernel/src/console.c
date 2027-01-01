@@ -14,6 +14,19 @@ void console_input(REG("a0") Console *con, REG("d0") uint8_t c) {
     }
 }
 
+int console_add_input(Console *con, const char *characters, int count) {
+    int result = -EAGAIN;
+    uint16_t sr = irq_save();       // The UART interrupt adds characters too
+    if ((count >= 0) && (count < (INPUT_BUFFER_SIZE - input_count(&con->input)))) {
+        for (int i = 0; i < count; i++) {
+            console_input(con, (uint8_t)characters[i]);
+        }
+        result = 0;
+    }
+    irq_restore(sr);
+    return result;
+}
+
 int console_read_raw(Console *con, char *buffer, int length) {
     int count = input_read(&con->input, (uint8_t *)buffer, length);
     if (con->throttled) {

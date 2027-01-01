@@ -70,9 +70,11 @@ typedef struct {
     bool is_bold;               // Shown as the bright variant of the color
     bool is_inverse;
     uint8_t color;              // Of the next character: the four above together
+    bool is_cursor_visible;     // It can be hidden with a code
     State state;
     int parameters[MAX_PARAMETERS]; // The numbers in a code: 0 if left out
     int parameter_count;        // The one being read is the last
+    bool is_private;            // The code has a ? after the [
     uint8_t *font;              // As vga_card_draw uses it, see make_font
     Line lines[];               // Then the characters, their colors and the font
 } Screen;
@@ -217,6 +219,34 @@ static void put_control(Screen *screen, uint8_t c) {
     }
 }
 
+/* Put number (0-999) in decimal at text, returns the position after it */
+static char *put_number(char *text, int number) {
+    if (number >= 100) {
+        *text++ = (char)('0' + (number / 100));
+    }
+    if (number >= 10) {
+        *text++ = (char)('0' + ((number / 10) % 10));
+    }
+    *text++ = (char)('0' + (number % 10));
+    return text;
+}
+
+/*
+ * Answer where the cursor is, as a terminal does: ESC [ row ; column R,
+ * from 1. Programs move it to the far corner first, to know the size.
+ */
+static void report_cursor(Screen *screen) {
+    char answer[12];
+    char *text = answer;
+    *text++ = 27;
+    *text++ = '[';
+    text = put_number(text, screen->row + 1);
+    *text++ = ';';
+    text = put_number(text, cursor_column(screen) + 1);
+    *text++ = 'R';
+    kernel->add_input(&driver_header, answer, text - answer);
+}
+
 static int limit(int value, int lowest, int highest) {
     if (value < lowest) {
         return lowest;
@@ -274,11 +304,19 @@ static void set_style(Screen *screen, int number) {
  *   ESC [ K         clear from the cursor to the end of the line, 2 K: all of it
  *   ESC [ 2 J       clear the screen. The cursor stays
  *   ESC [ n ; ... m bold, inverse and colors, see set_style
+ *   ESC [ 6 n       report where the cursor is
+ *   ESC [ ? 25 l    hide the cursor, h: show it
  */
 static void run_code(Screen *screen, uint8_t c) {
     int number = screen->parameters[0];
     int last_column = screen->columns - 1;
     int column = cursor_column(screen);
+    if (screen->is_private) {
+        if ((number == 25) && ((c == 'h') || (c == 'l'))) {
+            screen->is_cursor_visible = (c == 'h');
+        }
+        return;
+    }
     switch (c) {
     case 'D':
         screen->column = limit(column - ((number > 0) ? number : 1), 0, last_column);
@@ -305,6 +343,11 @@ static void run_code(Screen *screen, uint8_t c) {
             screen->column = column;
         }
         break;
+    case 'n':
+        if (number == 6) {
+            report_cursor(screen);
+        }
+        break;
     case 'm':
         for (int i = 0; (i < screen->parameter_count) && (i < MAX_PARAMETERS); i++) {
             set_style(screen, screen->parameters[i]);
@@ -318,6 +361,7 @@ static void read_code(Screen *screen, uint8_t c) {
     if (screen->state == STATE_ESCAPE) {
         screen->state = (c == '[') ? STATE_CODE : STATE_TEXT;
         screen->parameter_count = 1;
+        screen->is_private = false;
         for (int i = 0; i < MAX_PARAMETERS; i++) {
             screen->parameters[i] = 0;
         }
@@ -337,8 +381,10 @@ static void read_code(Screen *screen, uint8_t c) {
                 *parameter = (*parameter * 10) + (c - '0');
             }
         }
+    } else if (c == '?') {
+        screen->is_private = true;
     } else {
-        screen->state = STATE_SKIP;     // ESC [ ? 25 h and so on
+        screen->state = STATE_SKIP;
     }
 }
 
@@ -407,7 +453,7 @@ static int blink_cursor(void) {
         return 0;
     }
     blink_frames++;
-    if ((blink_frames >= BLINK_FRAMES) && !is_drawing) {
+    if ((blink_frames >= BLINK_FRAMES) && !is_drawing && shown->is_cursor_visible) {
         blink_frames = 0;
         is_cursor_on = !is_cursor_on;
         draw_cursor(shown, is_cursor_on);
@@ -418,14 +464,35 @@ static int blink_cursor(void) {
 }
 
 /*
+ * Write the text to the device before, but not the question where the
+ * cursor is: this screen answers it, and a program expects one answer.
+ */
+static void pass_on(CharDevice *device, const char *buffer, int length) {
+    static const char question[] = { 27, '[', '6', 'n' };
+    const char *end = buffer + length;
+    const char *start = buffer;     // Not yet passed on
+    const char *p = buffer;
+    while (p < end) {
+        if ((*p == question[0]) && ((end - p) >= sizeof(question)) &&
+            (p[1] == question[1]) && (p[2] == question[2]) && (p[3] == question[3])) {
+            device->ops->write(device, start, p - start);
+            p += sizeof(question);
+            start = p;
+        } else {
+            p++;
+        }
+    }
+    device->ops->write(device, start, end - start);
+}
+
+/*
  * Only one task at a time is here: the console has a lock for it. That is
  * what keeps a second task away from the VGA card. All of the text is put in
  * the lines first and drawn after, so many lines only scroll once.
  */
 static void screen_write(REG("a0") CharDevice *device, REG("a1") const char *buffer, REG("d0") int length) {
     Screen *screen = (Screen *)device;
-    // First: the serial port sends while this draws
-    device->overridden->ops->write(device->overridden, buffer, length);
+    pass_on(device->overridden, buffer, length);    // First: the serial port sends while this draws
     is_drawing = true;
     const char *end = buffer + length;
     int column = cursor_column(screen);
@@ -443,19 +510,23 @@ static void screen_write(REG("a0") CharDevice *device, REG("a1") const char *buf
         }
     }
     draw_changes(screen);
-    draw_cursor(screen, true);
+    if (screen->is_cursor_visible) {
+        draw_cursor(screen, true);
+    }
     if (screen->has_scrolled) {
         vga_card_scroll(screen->scroll);
         screen->has_scrolled = false;
     }
     vga_card_flip();
     draw_changes(screen);       // The same on the other page
-    draw_cursor(screen, true);
+    if (screen->is_cursor_visible) {
+        draw_cursor(screen, true);
+    }
     for (int i = 0; i < screen->rows; i++) {
         screen->lines[i].first = 0;
         screen->lines[i].end = 0;
     }
-    is_cursor_on = true;        // Stays on while something is written
+    is_cursor_on = screen->is_cursor_visible;   // Stays on while something is written
     blink_frames = 0;
     is_drawing = false;
 }
@@ -530,6 +601,7 @@ static Screen *create_screen(const VgaFont *font) {
     screen->column = 0;
     screen->state = STATE_TEXT;
     reset_colors(screen);
+    screen->is_cursor_visible = true;
     uint8_t *characters = (uint8_t *)&screen->lines[rows];
     for (int i = 0; i < rows; i++) {
         screen->lines[i].characters = characters;

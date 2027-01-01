@@ -11,7 +11,7 @@
     xref _driver_stop
     xref _driver_control
 
-DRIVER_VERSION equ 1                ; As in driver.h
+DRIVER_VERSION equ 2                ; As in driver.h
 
 _driver_header:
     moveq #-1,d0                    ; These two are DRIVER_MAGIC. As a

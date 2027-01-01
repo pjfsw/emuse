@@ -94,6 +94,10 @@ static void driver_set_interrupt(const DriverHeader *header, InterruptHandler ha
     }
 }
 
+static int driver_add_input(const DriverHeader *header, const char *characters, int count) {
+    return (find_driver(header) < 0) ? -EINVAL : console_add_input(console_default(), characters, count);
+}
+
 int driver_interrupt(void) {
     for (int i = 0; i < MAX_DRIVERS; i++) {
         InterruptHandler handler = drivers[i].interrupt;
@@ -109,7 +113,8 @@ static const KernelFunctions kernel_functions = {
     .free = driver_free,
     .override_console = driver_override_console,
     .restore_console = driver_restore_console,
-    .set_interrupt = driver_set_interrupt
+    .set_interrupt = driver_set_interrupt,
+    .add_input = driver_add_input
 };
 
 /* Free all that the driver at index has, and its place. Nothing may call it any more */

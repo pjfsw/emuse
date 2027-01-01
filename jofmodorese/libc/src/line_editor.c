@@ -1,75 +1,10 @@
 #include "line_editor.h"
+#include "keys.h"
 
 #include "types.h"
 #include "syscall.h"
 #include "stdio.h"
 #include "string.h"
-
-// Keys as they come from the terminal
-#define KEY_CONTROL_A   1
-#define KEY_CONTROL_C   3
-#define KEY_CONTROL_E   5
-#define KEY_BACKSPACE   8
-#define KEY_ENTER       '\n'        // The console reads Enter as '\n'
-#define KEY_ESCAPE      27
-#define KEY_RUBOUT      127         // What most terminals send for Backspace
-
-// Keys sent as escape sequences: ESC [ C, ESC [ 3 ~, ... After decoding
-#define KEY_LEFT        0x100
-#define KEY_RIGHT       0x101
-#define KEY_HOME        0x102
-#define KEY_END         0x103
-#define KEY_DELETE      0x104
-#define KEY_UP          0x105
-#define KEY_DOWN        0x106
-#define KEY_UNKNOWN     0x1FF
-
-/*
- * The next key. Escape sequences (ESC [ or ESC O, an optional number and
- * a final character) are decoded into one KEY_ code.
- */
-static int read_key(void) {
-    int key = getchar();
-    if (key != KEY_ESCAPE) {
-        return key;
-    }
-    key = getchar();
-    if ((key != '[') && (key != 'O')) {
-        return KEY_UNKNOWN;
-    }
-    int number = 0;
-    while (((key = getchar()) >= '0') && (key <= '9')) {
-        number = (number * 10) + (key - '0');
-    }
-    switch (key) {
-    case 'A':
-        return KEY_UP;
-    case 'B':
-        return KEY_DOWN;
-    case 'C':
-        return KEY_RIGHT;
-    case 'D':
-        return KEY_LEFT;
-    case 'H':
-        return KEY_HOME;
-    case 'F':
-        return KEY_END;
-    case '~':
-        // VT220 style: ESC [ 1 ~ is Home, and so on
-        if ((number == 1) || (number == 7)) {
-            return KEY_HOME;
-        }
-        if ((number == 4) || (number == 8)) {
-            return KEY_END;
-        }
-        if (number == 3) {
-            return KEY_DELETE;
-        }
-        return KEY_UNKNOWN;
-    default:
-        return KEY_UNKNOWN;     // F-keys...: not used (yet)
-    }
-}
 
 static void write_bytes(const char *bytes, int count) {
     if (count > 0) {
@@ -112,7 +47,7 @@ bool read_line(char *line, char *previous, int size) {
     bool is_entered = true;     // Until Ctrl-C
     while (true) {
         line[length] = '\0';   // Always a string, for swap_lines
-        int key = read_key();
+        int key = read_key(WAIT_FOREVER);
         if (key == KEY_ENTER) {
             putchar('\n');
             break;

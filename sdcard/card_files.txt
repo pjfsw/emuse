@@ -24,6 +24,7 @@ build/fonts/4x10.font                   SD0:/fonts/4x10.font
 build/fonts/6x8.font                    SD0:/fonts/6x8.font
 build/fonts/6x10.font                   SD0:/fonts/6x10.font
 build/zork/zork.exe                     SD0:/games/zork/zork.exe   # MojoZork: start it with "zork zork1.z3" there
+build/snake/snake.exe                   SD0:/games/snake/snake.exe
 
 # Built by hand, from the repository root, with the command after each.
 # SYSTEM.BIN is the boot menu: without it the BIOS can not boot anything
