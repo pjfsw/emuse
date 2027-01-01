@@ -2,22 +2,49 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <unistd.h>
+
+#define PROGRESS_SIZE   8000    // Bytes, almost half a second of reading: no progress bar for smaller files
+#define PROGRESS_STEPS  20      // The width of the bar. It is only drawn when it gets longer: that takes time
 
 static char buffer[512];        // A sector: the card gets whole ones
 static char line[MAX_LINE_LENGTH];
 
-static int readLines(Text *text, int fd) {
+// The line is drawn again on top of itself. It fits in the 53 columns of the
+// graphics card
+static void showProgress(const char *path, int steps) {
+    printf("\r%.20s [%-*.*s] %3d%%", path, PROGRESS_STEPS, steps, "####################",
+           (steps * 100) / PROGRESS_STEPS);
+}
+
+static void clearProgress(void) {
+    printf("\r\x1b[K");
+}
+
+// size is that of the file, to show the progress, or 0 to not show it
+static int readLines(Text *text, int fd, const char *path, int size) {
     int length = 0;
     int count;
+    int done = 0;
+    int shownSteps = -1;
+    bool fits = true;
 
     while ((count = read(fd, buffer, sizeof(buffer))) > 0) {
+        if (size > 0) {
+            done += count;
+            int steps = done / (size / PROGRESS_STEPS);
+            if (steps != shownSteps) {
+                showProgress(path, steps);
+                shownSteps = steps;
+            }
+        }
         for (int i = 0; i < count; i++) {
             char c = buffer[i];
 
             if (c == '\n') {
                 line[length] = '\0';
-                appendLine(text, line);
+                fits = appendLine(text, line) && fits;
                 length = 0;
                 continue;
             }
@@ -36,6 +63,7 @@ static int readLines(Text *text, int fd) {
                 line[length] = '\0';
                 appendLine(text, line);
                 length = 0;
+                fits = false;   // The rest of it becomes another line
             }
         }
     }
@@ -44,9 +72,9 @@ static int readLines(Text *text, int fd) {
     }
     if (length > 0) {
         line[length] = '\0';    // The last line has no newline
-        appendLine(text, line);
+        fits = appendLine(text, line) && fits;
     }
-    return 0;
+    return fits ? 0 : LOAD_DOES_NOT_FIT;
 }
 
 int loadText(Text *text, const char *path) {
@@ -54,7 +82,15 @@ int loadText(Text *text, const char *path) {
     if (fd < 0) {
         return (errno == ENOENT) ? 0 : -errno;
     }
-    int result = readLines(text, fd);
+    int size = lseek(fd, 0, SEEK_END);
+    lseek(fd, 0, SEEK_SET);
+    if (size < PROGRESS_SIZE) {
+        size = 0;
+    }
+    int result = readLines(text, fd, path, size);
+    if (size > 0) {
+        clearProgress();
+    }
     close(fd);
     return result;
 }

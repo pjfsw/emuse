@@ -8,9 +8,12 @@
  * characters that are not ASCII a '?', and lines that are too long are
  * divided. Lines after MAX_LINES are left out.
  *
- * Returns 0, also for a file that does not exist: a new one. Or a negative
- * error code (-EBUSY): then what was read must not be saved over the file.
+ * Returns 0, also for a file that does not exist: a new one. Or
+ * LOAD_DOES_NOT_FIT if lines were divided or left out, or a negative error
+ * code (-EBUSY). After both of those, text must not be saved over the file.
  */
+#define LOAD_DOES_NOT_FIT 1
+
 int loadText(Text *text, const char *path);
 
 /*

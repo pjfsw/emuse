@@ -16,6 +16,7 @@
 typedef struct {
     Text text;
     char *fileName;             // "" if none was given
+    bool isReadOnly;            // Not all of the file fits: saving would damage it
     int top;                    // The line on the first row of the screen
     int row;                    // Of the cursor, on the screen
     int left;                   // The first column on the screen, for the current line only
@@ -258,6 +259,10 @@ static void save(Editor *editor) {
         drawStatus(editor, "No file name: start edit with one");
         return;
     }
+    if (editor->isReadOnly) {
+        drawStatus(editor, "Not saved: the file does not fit");
+        return;
+    }
     int result = saveText(&editor->text, editor->fileName);
     if (result >= 0) {
         snprintf(status, sizeof(status), "Saved %d bytes", result);
@@ -277,7 +282,13 @@ static void run(Editor *editor) {
     for (int row = 0; row < editor->textHeight; row++) {
         drawRow(editor, row);
     }
-    drawStatus(editor, editor->fileName);
+    if (editor->isReadOnly) {
+        char status[80];
+        snprintf(status, sizeof(status), "Read only, does not fit: %s", editor->fileName);
+        drawStatus(editor, status);
+    } else {
+        drawStatus(editor, editor->fileName);
+    }
 
     int key;
     while ((key = readKey(editor)) != KEY_CONTROL_C) {
@@ -341,6 +352,7 @@ int main(int argc, char *argv[]) {
             printf("%s: %s\n", editor->fileName, reason);
             return 1;
         }
+        editor->isReadOnly = (result == LOAD_DOES_NOT_FIT);
     }
     if (editor->text.count == 0) {
         appendLine(&editor->text, "");      // A new or empty file: one empty line to type in
