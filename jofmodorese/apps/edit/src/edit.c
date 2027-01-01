@@ -1,822 +1,363 @@
-#include "console.h"
-#include "memory.h"
-#include "strutils.h"
-#include "string.h"
-#include <stdint.h>
-#include "dos.h"
-
-#define KEY_UP          0x101
-#define KEY_DOWN        0x102
-#define KEY_RIGHT       0x103
-#define KEY_LEFT        0x104
-#define KEY_HOME        0x105
-#define KEY_END         0x106
-#define KEY_DELETE      0x107
-#define KEY_BACKSPACE   0x108
-
-#define MAX_LINE_LENGTH 256
-#define MAX_LINES 999
+#include <errno.h>
+#include <keys.h>
+#include <stdio.h>
+#include <string.h>
+#include <terminal.h>
+#include "text.h"
+#include "text_file.h"
 
 #define KEY_SAVE        15      // Ctrl-O, "write out" as in nano. Not Ctrl-S: terminals may take it as XOFF
-#define STATUS_WIDTH    16      // The line and column at the right of the status line
 
+#define MIN_WIDTH       20      // Room for the status line
+#define MIN_HEIGHT      3
+#define POSITION_WIDTH  17      // The line and column at the right of the status line
+
+// All rows and columns are counted from 0
 typedef struct {
-    char text[MAX_LINES][MAX_LINE_LENGTH];    
-    int16_t freeSlots[MAX_LINES];
-    int16_t index[MAX_LINES];
-    int freeCount;
-    char dummy[MAX_LINE_LENGTH];
-    int count; 
-    // Actual row in buffer at top of screen (0-based)
-    int top;
-    // Cursor row relative to screen top (0-based)
-    int row;
-    // Actual position at the left of screen for current line (0-based) 
-    int left;
-    // Cursor column relative to screen left (0-based)
-    int col;
+    Text text;
+    char *fileName;             // "" if none was given
+    int top;                    // The line on the first row of the screen
+    int row;                    // Of the cursor, on the screen
+    int left;                   // The first column on the screen, for the current line only
+    int column;                 // Of the cursor, on the screen
     int width;
-    int height;
-    int linesHeight;
-    // The file being edited, "" if none was given
-    char *fileName;
-} Data;
+    int textHeight;             // Rows for text. The status line is the one after them
+} Editor;
 
-static Data global_data;
-static char tmps[MAX_LINE_LENGTH];
+static Editor theEditor;
 
-static char *getLineAt(Data *data, int i) {
-    int16_t idx = data->index[i];
-    if ((idx >= 0) && (idx < MAX_LINES)) {
-        return data->text[idx];
-    } else {
-        return data->dummy;
-    }
+static int getCurrentLine(Editor *editor) {
+    return editor->top + editor->row;
 }
 
-static char *getCurrentLine(Data *data) {
-    return getLineAt(data, data->top + data->row);
+static int getCurrentLength(Editor *editor) {
+    return getLineLength(&editor->text, getCurrentLine(editor));
 }
 
-static int getLineLength(Data *data, int i) {
-    return stringLen(getLineAt(data, i));
+static int getCurrentColumn(Editor *editor) {
+    return editor->left + editor->column;
 }
 
-static int getCurrentLength(Data *data) {
-    return getLineLength(data, data->top + data->row);
-}
+// Drawing. This only changes the devkit's table of the screen: readKey
+// sends what is different
 
-static void freeSlot(Data *data, int16_t slot) {
-    data->text[slot][0] = 0;
-    data->freeSlots[data->freeCount++] = slot;    
-}
-
-static int16_t allocSlot(Data *data) {
-    if (data->freeCount == 0) {
-        return -1;
-    }
-    data->freeCount--;
-    return data->freeSlots[data->freeCount];
-}
-
-// Return slot index or -1 if full
-static int16_t addToSlot(Data *data, char *text) {
-    int16_t idx = allocSlot(data);
-    if (idx < 0) {
-        return -1;
-    }
-    char *targetLine = data->text[idx];
-    stringCopy(targetLine, text);
-    return idx;
-}
-
-static void insertLineAtPos(Data *data, int pos, char *text) {    
-    if (data->count >= MAX_LINES) {
-        return;
-    }
-    int16_t idx = addToSlot(data, text);    
-    if (idx < 0) {
-        return;
-    }
-    for (int i = data->count; i > pos; i--) {
-        data->index[i] = data->index[i - 1];          
-    }
-    data->index[pos] = idx;
-    data->count++;
-}
-
-static void appendLine(Data *data,  char *text) {    
-    insertLineAtPos(data, data->count, text);
-}
-
-static void insertLine(Data *data, char *text) {
-    insertLineAtPos(data, data->row+data->top, text);
-}
-
-char fileBuf[512];
-static int readContext(Data *data, DosCtx *ctx) {
-    uint32_t linePos = 0;
-
-    for (;;) {
-        int32_t read = dosReadFile(ctx, fileBuf, sizeof(fileBuf));
-
-        if (read < 0) {
-            return read;
-        }
-        if (read == 0) {
-            break;
-        }
-
-        for (int32_t i = 0; i < read; i++) {
-            char c = fileBuf[i];
-
-            if (c == '\n') {
-                tmps[linePos] = '\0';
-                appendLine(data, tmps);
-                linePos = 0;
-                continue;
-            }
-
-            if (c == '\r') {
-                continue;
-            }
-            if (c == '\t') {
-               c = ' ';
-            }
-            if ((unsigned char)c >= 0x80) {
-                c = '?';
-            }
-
-            tmps[linePos++] = c;
-
-            if (linePos == MAX_LINE_LENGTH - 1) {
-                tmps[linePos] = '\0';
-                appendLine(data, tmps);
-                linePos = 0;
-            }
+static void drawRow(Editor *editor, int row) {
+    int line = editor->top + row;
+    const char *content = "";
+    if (line < editor->text.count) {
+        content = getLine(&editor->text, line);
+        if (row == editor->row) {
+            content += editor->left;
         }
     }
-
-    // Append final unterminated line.
-    if (linePos > 0) {
-        tmps[linePos] = '\0';
-        appendLine(data, tmps);
-    }
-    return 1;
+    int length = strlen(content);
+    terminal_print(row, 0, content);
+    terminal_fill(row, length, editor->width - length, ' ');
 }
 
-// Returns 0 or more, also for a file that does not exist: a new one. Or a
-// negative error code: then what was read must not be saved over the file
-static int readFile(Data *data, char *input_file) {
-    DosCtx ctx;
-
-    int32_t opened = dosCreateCtx(&ctx, input_file);
-    if (opened == DOS_ERROR_NOT_FOUND) {
-        return 0;
-    }
-    if (opened < 0) {
-        return opened;
-    }
-    int result = readContext(data, &ctx);
-    dosCloseFile(&ctx);
-    return result;
+static void drawCurrentRow(Editor *editor) {
+    drawRow(editor, editor->row);
 }
 
-// Returns 0, or the negative error code from readFile
-static int dataInit(Data *data, char *input_file) {
-    memclr(data, sizeof(Data));
-    for (int i = 0; i < MAX_LINES; i++) {
-        data->index[i] = -1;
-        data->freeSlots[i] = i;
-    }
-    data->freeCount = MAX_LINES;
-    if (strlen(input_file) > 0) {
-        int result = readFile(data, input_file);
-        if (result < 0) {
-            return result;
-        }
-    } else {
-        appendLine(data, "Type some text!");
-    }
-    if (data->count == 0) {
-        appendLine(data, "");   // A new or empty file: one empty line to type in
-    }
-    return 0;
+// Draw the current line from a column on the screen: what is before it is
+// the same. One space after it, where the last character was before a delete
+static void drawCurrentRowFrom(Editor *editor, int column) {
+    const char *content = getLine(&editor->text, getCurrentLine(editor)) + editor->left + column;
+    terminal_print(editor->row, column, content);
+    terminal_put(editor->row, column + strlen(content), ' ');
 }
 
-static int getChar() {
-    int key;
-    do {
-        key = congetc();        
-    } while (key == CONEOF);
+static void useStatusColor(void) {
+    terminal_set_color(COLOR_BLACK, COLOR_WHITE);
+}
+
+static void useTextColor(void) {
+    terminal_set_color(COLOR_WHITE, COLOR_BLACK);
+}
+
+// Show the file name or a message at the left of the status line
+static void drawStatus(Editor *editor, const char *status) {
+    int length = strlen(status);
+    useStatusColor();
+    terminal_print(editor->textHeight, 0, status);
+    terminal_fill(editor->textHeight, length, editor->width - length, ' ');
+    useTextColor();
+}
+
+static void drawPosition(Editor *editor) {
+    char position[POSITION_WIDTH + 1];
+    snprintf(position, sizeof(position), "L%-3dC%-12d", getCurrentLine(editor) + 1, getCurrentColumn(editor) + 1);
+    useStatusColor();
+    terminal_print(editor->textHeight, editor->width - POSITION_WIDTH, position);
+    useTextColor();
+}
+
+// The next key. The screen is only updated when there is none waiting, so
+// keys that come faster than that are not delayed by it
+static int readKey(Editor *editor) {
+    int key = read_key(0);
+    if (key == KEY_NONE) {
+        drawPosition(editor);
+        terminal_show_cursor(editor->row, editor->column);
+        terminal_update();
+        key = read_key(WAIT_FOREVER);
+    }
     return key;
 }
 
-static int readKey() {
-    int c = getChar();
-    
-    if (c == 27) {
-        c = getChar();
-        if (c == '[') {
-            c = getChar();
+// Moving the cursor
 
-            switch (c) {
-                case 'A': return KEY_UP;
-                case 'B': return KEY_DOWN;
-                case 'C': return KEY_RIGHT;
-                case 'D': return KEY_LEFT;
-                case 'F': return KEY_END;
-                case 'H': return KEY_HOME;
-                case '1':
-                    if (getChar() == '~')
-                        return KEY_HOME;
-                case '3':
-                    if (getChar() == '~')
-                        return KEY_DELETE;
-                    break;
-            }
+// Before moving to another line: show the current one from its start again
+static void restoreCurrentLine(Editor *editor) {
+    if (editor->left > 0) {
+        editor->left = 0;
+        drawCurrentRow(editor);
+    }
+}
+
+// After moving to another line: keep the column, but not past the end of a
+// shorter line. restoreCurrentLine has set left to 0, so the end is on screen
+static void keepCursorInLine(Editor *editor) {
+    int length = getCurrentLength(editor);
+    if (editor->column > length) {
+        editor->column = length;
+    }
+}
+
+static void moveUp(Editor *editor) {
+    if (getCurrentLine(editor) == 0) {
+        return;
+    }
+    restoreCurrentLine(editor);
+    if (editor->row > 0) {
+        editor->row--;
+    } else {
+        editor->top--;
+        terminal_scroll(0, editor->textHeight - 1, -1);
+        drawCurrentRow(editor);
+    }
+    keepCursorInLine(editor);
+}
+
+static void moveDown(Editor *editor) {
+    if (getCurrentLine(editor) == editor->text.count - 1) {
+        return;
+    }
+    restoreCurrentLine(editor);
+    if (editor->row < editor->textHeight - 1) {
+        editor->row++;
+    } else {
+        editor->top++;
+        terminal_scroll(0, editor->textHeight - 1, 1);
+        drawCurrentRow(editor);
+    }
+    keepCursorInLine(editor);
+}
+
+static void moveLeft(Editor *editor) {
+    if (editor->column > 0) {
+        editor->column--;
+    } else if (editor->left > 0) {
+        editor->left--;
+        drawCurrentRow(editor);
+    }
+}
+
+static void moveRight(Editor *editor) {
+    if (getCurrentColumn(editor) == getCurrentLength(editor)) {
+        return;
+    }
+    if (editor->column < editor->width - 1) {
+        editor->column++;
+    } else {
+        editor->left++;
+        drawCurrentRow(editor);
+    }
+}
+
+static void moveHome(Editor *editor) {
+    editor->column = 0;
+    restoreCurrentLine(editor);
+}
+
+// Move to a column at or after the left of the screen. If it is not on the
+// screen, the line is moved so it is at the right edge
+static void moveToColumn(Editor *editor, int column) {
+    if (column < editor->left + editor->width) {
+        editor->column = column - editor->left;
+    } else {
+        editor->column = editor->width - 1;
+        editor->left = column - editor->column;
+        drawCurrentRow(editor);
+    }
+}
+
+// Changing the text
+
+static void typeCharacter(Editor *editor, char character) {
+    if (insertCharacter(&editor->text, getCurrentLine(editor), getCurrentColumn(editor), character)) {
+        int column = editor->column;
+        moveRight(editor);          // Draws all of the line if it moves sideways
+        drawCurrentRowFrom(editor, column);
+    }
+}
+
+static void typeEnter(Editor *editor) {
+    if (!splitLine(&editor->text, getCurrentLine(editor), getCurrentColumn(editor))) {
+        return;
+    }
+    editor->left = 0;
+    editor->column = 0;
+    moveDown(editor);
+    // Make room for the new line. The one above it is now shorter
+    terminal_scroll(editor->row, editor->textHeight - 1, -1);
+    drawRow(editor, editor->row - 1);
+    drawCurrentRow(editor);
+}
+
+// After the next line was joined with the current one
+static void drawJoinedLine(Editor *editor) {
+    int lastRow = editor->textHeight - 1;
+    terminal_scroll(editor->row + 1, lastRow, 1);
+    drawCurrentRow(editor);
+    drawRow(editor, lastRow);
+}
+
+static void typeDelete(Editor *editor) {
+    int line = getCurrentLine(editor);
+    int column = getCurrentColumn(editor);
+    if (column < getCurrentLength(editor)) {
+        removeCharacter(&editor->text, line, column);
+        drawCurrentRowFrom(editor, editor->column);
+    } else if (joinWithNextLine(&editor->text, line)) {
+        drawJoinedLine(editor);
+    }
+}
+
+static void typeBackspace(Editor *editor) {
+    int line = getCurrentLine(editor);
+    int column = getCurrentColumn(editor);
+    if (column > 0) {
+        removeCharacter(&editor->text, line, column - 1);
+        moveLeft(editor);           // Draws all of the line if it moves sideways
+        drawCurrentRowFrom(editor, editor->column);
+    } else if (line > 0) {
+        int length = getLineLength(&editor->text, line - 1);
+        if (joinWithNextLine(&editor->text, line - 1)) {
+            moveUp(editor);
+            moveToColumn(editor, length);   // Where the lines meet
+            drawJoinedLine(editor);
         }
-        if (c == 'O') {
-            c = getChar();
-            switch (c) {
-                case 'F':
-                    return KEY_END;
-            }
-        }
     }
-    if ((c == 8) || (c == 127)) {
-        return KEY_BACKSPACE;
-    }
-    return c;
-}
-
-static void putUInt(unsigned int n)
-{
-    char buf[6];   
-    int i = 0;
-
-    do {
-        buf[i++] = '0' + (n % 10);
-        n /= 10;
-    } while (n);
-
-    while (i) {
-        conputc(buf[--i]);
-    }
-}
-
-static void putNumberPad(int n, int pad)
-{
-    int digits = 1;
-
-    if (n >= 10) {
-        digits++;
-    }
-    if (n >= 100) {
-        digits++;
-    }
-
-    putUInt(n);
-
-    while (digits++ < 3) {
-        conputc(' ');
-    }
-}
-
-static void updateStatusLineAndSetCursor(Data *data) {
-    concrsoff();
-    conreverse();
-    consetcrs(data->height,data->width-16);
-    conputc('L');
-    putNumberPad(data->row+data->top+1, 3);
-    conputc('C');    
-    putNumberPad(data->col+data->left+1, 3);
-    connormal();
-    consetcrs(data->row+1, data->col+1);
-    concrson();
-}
-
-// Show text at the left of the status line, after the file name was there.
-// The cursor goes back to where it was with updateStatusLineAndSetCursor
-static void showStatus(Data *data, const char *text) {
-    concrsoff();
-    conreverse();
-    consetcrs(data->height, 1);
-    int length = 0;
-    for (; (text[length] != '\0') && (length < data->width - STATUS_WIDTH - 1); length++) {
-        conputc(text[length]);
-    }
-    for (; length < data->width - STATUS_WIDTH - 1; length++) {
-        conputc(' ');
-    }
-    connormal();
-}
-
-/*
- * Write all lines to the file, a newline after each, through fileBuf so
- * the card gets whole sectors. Returns the number of bytes written, or
- * a negative error code (DOS_ERROR_NO_SPACE: the disk is full)
- */
-static int32_t saveFile(Data *data) {
-    DosCtx ctx;
-    int32_t result = dosOpenWrite(&ctx, data->fileName);
-    if (result < 0) {
-        return result;
-    }
-    int32_t total = 0;
-    uint32_t used = 0;
-    for (int i = 0; (i < data->count) && (result >= 0); i++) {
-        const char *line = getLineAt(data, i);
-        int j = 0;
-        while (result >= 0) {
-            fileBuf[used++] = (line[j] != '\0') ? line[j] : '\n';
-            if (used == sizeof(fileBuf)) {
-                result = dosWriteFile(&ctx, fileBuf, used);
-                if ((result >= 0) && ((uint32_t)result < used)) {
-                    result = DOS_ERROR_NO_SPACE;    // Not all of it: the file could not grow
-                }
-                total += (result > 0) ? result : 0;
-                used = 0;
-            }
-            if (line[j] == '\0') {
-                break;
-            }
-            j++;
-        }
-    }
-    if ((result >= 0) && (used > 0)) {
-        result = dosWriteFile(&ctx, fileBuf, used);
-        if ((result >= 0) && ((uint32_t)result < used)) {
-            result = DOS_ERROR_NO_SPACE;
-        }
-        total += (result > 0) ? result : 0;
-    }
-    int32_t closed = dosCloseFile(&ctx);
-    if (result < 0) {
-        return result;
-    }
-    return (closed < 0) ? closed : total;
 }
 
 // Save, and tell how it went on the status line
-static void save(Data *data) {
-    if (data->fileName[0] == '\0') {
-        showStatus(data, "No file name: start edit with one");
+static void save(Editor *editor) {
+    char status[40];
+    if (editor->fileName[0] == '\0') {
+        drawStatus(editor, "No file name: start edit with one");
         return;
     }
-    int32_t result = saveFile(data);
+    int result = saveText(&editor->text, editor->fileName);
     if (result >= 0) {
-        char text[40];
-        int length = 0;
-        const char *saved = "Saved ";
-        while (*saved != '\0') {
-            text[length++] = *saved++;
-        }
-        char digits[11];
-        int count = 0;
-        unsigned int n = result;
-        do {
-            digits[count++] = '0' + (n % 10);
-            n /= 10;
-        } while (n != 0);
-        while (count > 0) {
-            text[length++] = digits[--count];
-        }
-        const char *bytes = " bytes";
-        while (*bytes != '\0') {
-            text[length++] = *bytes++;
-        }
-        text[length] = '\0';
-        showStatus(data, text);
-    } else if (result == DOS_ERROR_NOT_SUPPORTED) {
-        showStatus(data, "Saving is not possible here");     // The legacy build
-    } else if (result == DOS_ERROR_NOT_FOUND) {
-        showStatus(data, "Save failed: no such directory");
-    } else if (result == DOS_ERROR_NO_SPACE) {
-        showStatus(data, "Save failed: disk full");
-    } else if (result == DOS_ERROR_BUSY) {
-        showStatus(data, "Save failed: file in use");
+        snprintf(status, sizeof(status), "Saved %d bytes", result);
+        drawStatus(editor, status);
+    } else if (result == -ENOENT) {
+        drawStatus(editor, "Save failed: no such directory");
+    } else if (result == -ENOSPC) {
+        drawStatus(editor, "Save failed: disk full");
+    } else if (result == -EBUSY) {
+        drawStatus(editor, "Save failed: file in use");
     } else {
-        showStatus(data, "Save failed");
+        drawStatus(editor, "Save failed");
     }
 }
 
-static void refresh(Data *data) {
-    data->width = conwidth();
-    data->height = conheight();
-    data->linesHeight = data->height - 1;
-    concrsoff();
-    conclr();
-    consetcrs(data->height,1);
-    conreverse();
-    for (int i = 0; i < data->width; i++) {
-        conputc(' ');
+static void run(Editor *editor) {
+    for (int row = 0; row < editor->textHeight; row++) {
+        drawRow(editor, row);
     }
-    concrsleft(data->width);
-    conputs(data->fileName);
-    connormal();
-    consetcrs(1,1);
-    consetarea(1,data->linesHeight);
-}
+    drawStatus(editor, editor->fileName);
 
-static void redrawLines(Data *data, int first, int last) {
-    int row = data->top + first -1;
-    int cur = data->top + data->row;
-    concrsoff();
-    connormal();
-    for (int i = first; i <= last ; i++) {
-        consetcrs(i,1);
-        conclrline();
-        if (row < data->count) {
-            if (row == cur) {
-                char *c = getLineAt(data, row);
-                int len = strlen(c);
-                if (data->left < len) {
-                    int n = len - data->left;
-                    if (n > data->width) {
-                        n = data->width;
-                    }
-                    strncpy(tmps, &c[data->left], n);
-                    tmps[n] = 0;
-                    conputs(tmps);
-                }
-            } else {
-                conputs(getLineAt(data, row));
-            }
-        }
-        row++;
-    }
-}
-
-static void restoreCurrentLine(Data *data) {
-    if (data->left == 0) {
-        return;
-    }
-    data->left = 0;
-    redrawLines(data, data->row+1, data->row+1);
-}
-
-
-// Returns 1 if refresh is needed
-// After moving to another line: keep the column, but not past the end of a
-// shorter line. restoreCurrentLine has set left to 0, so the end is on screen
-static void keepCursorInLine(Data *data) {
-    int len = getCurrentLength(data);
-    if ((data->left + data->col) > len) {
-        data->col = len - data->left;
-    }
-}
-
-static int moveUp(Data *data) {
-    if ((data->row == 0) && (data->top == 0)) {
-        return 0;
-    }
-
-    restoreCurrentLine(data);
-
-    if (data->row == 0) {
-        data->top--;
-        conscrolldown();
-        keepCursorInLine(data);
-        return 1;
-    } else {
-        data->row--;
-        //concrsup(1);
-        keepCursorInLine(data);
-        return 0;
-    }
-}
-
-static int moveLeft(Data *data) {
-    if ((data->col == 0) && (data->left == 0)) {
-        return 0;
-    }
-    
-    if (data->col == 0) {
-        data->left--;
-        return 1;
-    } else {
-        data->col--;
-        //concrsleft(1);
-        return 0;
-    }
-}
-
-// Returns 1 if refresh is needed
-static int moveDown(Data *data) {
-    if ((data->row + data->top) == (data->count-1)) {
-        return 0;
-    }
-    restoreCurrentLine(data);
-
-    if (data->row == data->linesHeight-1) {
-        data->top++;
-        conscrollup();
-        keepCursorInLine(data);
-        return 1;
-    } else {
-        data->row++;
-        //concrsdown(1);
-        keepCursorInLine(data);
-        return 0;
-    }
-}
-
-static int moveRight(Data *data) {
-    if ((data->col + data->left) == getCurrentLength(data)) {
-        return 0;
-    }
-    if (data->col == data->width-1) {
-        data->left++;
-        return 1;
-    } else {
-        data->col++;
-        //concrsright(1);
-        return 0;
-    }
-}
-
-static int moveEnd(Data *data) {
-    int len = getCurrentLength(data);
-
-    if ((data->col + data->left) == len) {
-        return 0;
-    }
-
-    if (len < data->left + data->width) {
-        /* End is already visible */
-        data->col = len - data->left;
-        return 0;
-    }
-
-    /* Scroll so end of line is at right edge */
-    data->left = len - data->width + 1;
-    data->col = data->width - 1;
-
-    return 1;    
-}
-
-static int addChar(Data *data, int c) {
-    int len = getCurrentLength(data);
-    if (len >= MAX_LINE_LENGTH-1) {
-        return 0;
-    }
-    int cur = data->left + data->col;
-    char *line = getCurrentLine(data);  
-    for (int i = len; i >= cur; i--) {
-        line[i+1] = line[i];
-    }
-    line[cur] = c;
-    return 1;
-}
-
-static int joinWithPreviousLine(Data *data) {
-    int cur = data->top + data->row; 
-    if (cur < 1) {
-        return 0;
-    }
-    
-    char *line1 = getLineAt(data, cur-1);
-    char *line2 = getLineAt(data, cur);
-
-    int len1 = strlen(line1);
-    int len2 = strlen(line2);
-
-    if (len1 + len2 >= MAX_LINE_LENGTH) {
-        return 0;
-    }
-
-    int16_t freedSlot = data->index[cur];
-
-    moveUp(data);
-    moveEnd(data);
-
-    strcat(line1, line2);
-
-    for (int i = cur; i < data->count-1; i++) {
-        data->index[i] = data->index[i+1];
-    }
-    data->index[data->count - 1] = -1;
-    data->count--;
-
-    freeSlot(data, freedSlot);
-
-    return 1;
-}
-
-static int joinWithNextLine(Data *data) {
-    int cur = data->top + data->row;
-
-    if (cur >= data->count - 1) {
-        return 0;
-    }
-    char *line1 = getLineAt(data, cur);
-    char *line2 = getLineAt(data, cur+1);
-
-    int len1 = strlen(line1);
-    int len2 = strlen(line2);
-
-    if ((len1 + len2) >= MAX_LINE_LENGTH) {
-        return 0;
-    }
-
-    int16_t freedSlot = data->index[cur+1];
-
-    strcat(line1, line2);
-
-    for (int i = cur + 1; i < data->count - 1; i++) {
-        data->index[i] = data->index[i + 1];
-    }
-    data->index[data->count - 1] = -1;
-    data->count--;
-
-    freeSlot(data, freedSlot);
-
-    return 1;
-}
-
-
-static int splitLine(Data *data) {
-    if (data->count >= MAX_LINES) {
-        return 0;
-    }
-    int curLine = data->top + data->row;
-    int curCol = data->left + data->col;
-    char *line = getCurrentLine(data);
-    insertLineAtPos(data, curLine+1, &line[curCol]);
-    line[curCol] = 0;
-    return 1;
-}
-
-static int deleteLeftChar(Data *data) {
-    int cur = data->left + data->col;
-    char *line = getCurrentLine(data);  
-    int len = getCurrentLength(data);
-    for (int i = cur-1; i < len; i++) {
-        line[i] = line[i+1];
-    }
-    return 1;
-}
-
-static int deleteChar(Data *data) {
-    int cur = data->left + data->col;
-    int len = getCurrentLength(data);
-    if (cur == len) {
-        return 0;
-    }
-    char *line = getCurrentLine(data);  
-    for (int i = cur; i < len; i++) {
-        line[i] = line[i+1];
-    }
-    return 1;
-}
-
-static void run(Data *data) {   
-    refresh(data);
-    redrawLines(data, 1, data->linesHeight);
-    updateStatusLineAndSetCursor(data);
-
-    int running = 1;
-    int old;
-    while (running) {        
-        int row = data->row+1;
-        int curCol = data->col+data->left;
-        int curRow = data->row+data->top;
-        int key = readKey();
-        int len;
-        if (key == KEY_SAVE) {
-            // Not a case in the switch below: see its TODO
-            save(data);
-            updateStatusLineAndSetCursor(data);
-            continue;
-        }
-        if ((key >= 32) && (key < 255)) {
-            if (addChar(data, key)) {
-                moveRight(data);
-                redrawLines(data, row, row);
-                updateStatusLineAndSetCursor(data);
-            }
-            continue;
-        }
-        // TODO (d8,PC,Xn) relative addressing support required if more cases in switch (vbcc switched to jumptable)
+    int key;
+    while ((key = readKey(editor)) != KEY_CONTROL_C) {
         switch (key) {
-            case 3: // CTRL+C
-                running = 0;
+            case KEY_SAVE:
+                save(editor);
                 break;
-            case 13:
-                if (splitLine(data)) {
-                    data->left = 0;
-                    data->col = 0;
-                    if (moveDown(data)) {
-                        redrawLines(data, data->linesHeight - 1, data->linesHeight);
-                    } else {
-                        redrawLines(data, data->row, data->linesHeight);
-                    }
-                    updateStatusLineAndSetCursor(data);
-                }
+            case KEY_ENTER:
+                typeEnter(editor);
                 break;
             case KEY_DELETE:
-                len = getCurrentLength(data);
-                if (len == curCol) {
-                    if (joinWithNextLine(data)) {
-                        redrawLines(data, row, data->linesHeight);
-                        updateStatusLineAndSetCursor(data);
-                    }
-                } else if (deleteChar(data)) {
-                    redrawLines(data, row, row);
-                    updateStatusLineAndSetCursor(data);
-                }
+                typeDelete(editor);
                 break;
             case KEY_BACKSPACE:
-                if (curCol == 0) {
-                    if (joinWithPreviousLine(data)) {
-                        redrawLines(data, data->row+1, data->linesHeight);
-                        updateStatusLineAndSetCursor(data);
-                    }
-                } else if (deleteLeftChar(data)) {
-                    moveLeft(data);
-                    redrawLines(data, row, row);
-                    updateStatusLineAndSetCursor(data);
-                }
+            case KEY_RUBOUT:
+                typeBackspace(editor);
                 break;
             case KEY_UP:
-                if (moveUp(data)) {
-                    redrawLines(data, 1, 1);
-                }
-                updateStatusLineAndSetCursor(data);
+                moveUp(editor);
                 break;
             case KEY_DOWN:
-                if (moveDown(data)) {
-                    redrawLines(data, data->linesHeight, data->linesHeight);
-                }
-                updateStatusLineAndSetCursor(data);
+                moveDown(editor);
                 break;
             case KEY_LEFT:
-                if (moveLeft(data)) {
-                    redrawLines(data, row, row);
-                }
-                updateStatusLineAndSetCursor(data);               
+                moveLeft(editor);
                 break;
             case KEY_RIGHT:
-                if (moveRight(data)) {
-                    redrawLines(data, row, row);
-                }
-                updateStatusLineAndSetCursor(data);
+                moveRight(editor);
                 break;
             case KEY_HOME:
-                old = data->left + data->col;
-                data->left = 0;
-                data->col = 0;
-                if (old > 0) {
-                    redrawLines(data, row, row);
-                }
-                updateStatusLineAndSetCursor(data);
+                moveHome(editor);
                 break;
             case KEY_END:
-                if (moveEnd(data)) {
-                    redrawLines(data, row, row);
-                }
-                updateStatusLineAndSetCursor(data);
+                moveToColumn(editor, getCurrentLength(editor));
                 break;
-            default:            
-        } 
+            default:
+                if ((key >= ' ') && (key < 255)) {
+                    typeCharacter(editor, key);
+                }
+        }
     }
-
-    conclrline();
-    concrsleft(80);
 }
 
-// Called by main in main_legacy.c or main_kernel.c, one for each build
-int editMain(char *inputFile) {
-/*    if (strlen(inputFile) > 0) {
-        conputc('"');
-        conputs(inputFile);
-        conputc('"');        
-        DosCtx ctx;
-        if (0 == dosCreateCtx(&ctx, inputFile)) {
-            conputs("File open ok!");
+int main(int argc, char *argv[]) {
+    Editor *editor = &theEditor;
+    editor->fileName = (argc > 1) ? argv[1] : "";
+
+    initText(&editor->text);
+    if (editor->fileName[0] == '\0') {
+        appendLine(&editor->text, "Type some text!");
+    } else {
+        int result = loadText(&editor->text, editor->fileName);
+        if (result < 0) {
+            // The file is there but can not be read: saving would replace what is in it
+            const char *reason = "can not be read";
+            if (result == -EBUSY) {
+                reason = "in use";
+            } else if (result == -EISDIR) {
+                reason = "is a directory";
+            }
+            printf("%s: %s\n", editor->fileName, reason);
+            return 1;
         }
-    }*/
-    Data *data = &global_data;
-    int result = dataInit(data, inputFile);
-    if (result < 0) {
-        // The file is there but can not be read: saving would replace what is in it
-        conputs(inputFile);
-        if (result == DOS_ERROR_BUSY) {
-            conputs(": in use\r\n");
-        } else if (result == DOS_ERROR_IS_DIRECTORY) {
-            conputs(": is a directory\r\n");
-        } else {
-            conputs(": can not be read\r\n");
-        }
+    }
+    if (editor->text.count == 0) {
+        appendLine(&editor->text, "");      // A new or empty file: one empty line to type in
+    }
+
+    if (!terminal_open()) {
+        printf("edit: not enough memory\n");
         return 1;
     }
-    conputs("\x1b[?1049h");
-    data->fileName = inputFile;     // After dataInit, which clears data
-    run(data);
-    conresetarea();
-    connormal();
-    concrson();
-    conputs("\x1b[?1049l");
+    editor->width = terminal_columns();
+    editor->textHeight = terminal_rows() - 1;
+    if ((terminal_columns() < MIN_WIDTH) || (terminal_rows() < MIN_HEIGHT)) {
+        terminal_close();
+        printf("edit: the screen is too small\n");
+        return 1;
+    }
+    run(editor);
+    terminal_close();
     return 0;
 }

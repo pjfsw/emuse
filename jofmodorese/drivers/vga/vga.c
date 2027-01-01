@@ -64,6 +64,8 @@ typedef struct {
     bool has_scrolled;          // Since it was drawn
     int row;                    // Where the next character goes
     Line *line;                 // The one at row
+    int area_first;             // The rows that scroll: all of them, unless a code says something else
+    int area_last;
     int column;                 // columns: the line is full, the next character starts a new one
     int foreground;             // 0-15
     int background;
@@ -142,20 +144,72 @@ static int cursor_column(Screen *screen) {
     return (screen->column < screen->columns) ? screen->column : (screen->columns - 1);
 }
 
+/* Turn the ring one line, and scroll the picture as much */
+static void turn_ring(Screen *screen, bool is_up) {
+    if (is_up) {
+        screen->top = (screen->top == (screen->rows - 1)) ? 0 : (screen->top + 1);
+        screen->scroll = (screen->scroll + screen->font_height) & PAGE_ROWS_MASK;
+    } else {
+        screen->top = (screen->top == 0) ? (screen->rows - 1) : (screen->top - 1);
+        screen->scroll = (screen->scroll - screen->font_height) & PAGE_ROWS_MASK;
+    }
+    screen->has_scrolled = true;
+}
+
+/*
+ * Put the lines where they should be when the rows from first up to and
+ * including last scroll one row. With is_ring_turned the ring has done it
+ * for most of them, and the rows outside go back to where they were.
+ *
+ * Moving a row is only to move its Line, but then it must be drawn in the
+ * new place. Each goes to the next place, from one end to the other.
+ */
+static void move_lines(Screen *screen, int first, int last, bool is_up, bool is_ring_turned) {
+    int low = is_ring_turned ? 0 : first;
+    int high = is_ring_turned ? (screen->rows - 1) : last;
+    int step = (is_up == is_ring_turned) ? 1 : -1;
+    int row = (step > 0) ? low : high;
+    Line carried = *line_at(screen, (step > 0) ? high : low);
+    for (int left = (high - low) + 1; left > 0; left--) {
+        bool is_in_place = is_ring_turned &&
+            (is_up ? ((row >= first) && (row < last)) : ((row > first) && (row <= last)));
+        if (!is_in_place) {
+            Line *line = line_at(screen, row);
+            Line next = *line;
+            *line = carried;
+            mark_changed(line, 0, screen->columns);
+            carried = next;
+        }
+        row += step;
+    }
+}
+
+/*
+ * Scroll the rows from first up to and including last one row, and clear
+ * the one that becomes free. If they are most of the screen all of it
+ * scrolls, as then fewer rows must be drawn: those that should not.
+ */
+static void scroll_rows(Screen *screen, int first, int last, bool is_up) {
+    int count = (last - first) + 1;
+    bool is_ring_turned = (count * 2) > screen->rows;
+    if (is_ring_turned) {
+        turn_ring(screen, is_up);
+    }
+    if (count < screen->rows) {
+        move_lines(screen, first, last, is_up, is_ring_turned);
+    }
+    clear_line(screen, line_at(screen, is_up ? last : first));
+    screen->line = line_at(screen, screen->row);
+}
+
 static void new_line(Screen *screen) {
     screen->column = 0;
-    screen->line = next_line(screen, screen->line);
-    if (screen->row < (screen->rows - 1)) {
+    if (screen->row == screen->area_last) {
+        scroll_rows(screen, screen->area_first, screen->area_last, true);
+    } else if (screen->row < (screen->rows - 1)) {
         screen->row++;
-        return;
+        screen->line = next_line(screen, screen->line);
     }
-    clear_line(screen, screen->line);   // The top line becomes the new last line
-    screen->top++;
-    if (screen->top == screen->rows) {
-        screen->top = 0;
-    }
-    screen->scroll = (screen->scroll + screen->font_height) & PAGE_ROWS_MASK;
-    screen->has_scrolled = true;
 }
 
 /*
@@ -254,6 +308,39 @@ static int limit(int value, int lowest, int highest) {
     return (value > highest) ? highest : value;
 }
 
+static void move_cursor(Screen *screen, int row, int column) {
+    screen->row = limit(row, 0, screen->rows - 1);
+    screen->line = line_at(screen, screen->row);
+    screen->column = limit(column, 0, screen->columns - 1);
+}
+
+/* The rows that scroll, from 1. 0: the first or the last of the screen */
+static void set_area(Screen *screen, int first, int last) {
+    if (first == 0) {
+        first = 1;
+    }
+    if ((last == 0) || (last > screen->rows)) {
+        last = screen->rows;
+    }
+    if (first < last) {
+        screen->area_first = first - 1;
+        screen->area_last = last - 1;
+        move_cursor(screen, 0, 0);
+    }
+}
+
+/* Delete rows at the cursor, or insert empty ones: the rest of the area below it moves */
+static void move_rows(Screen *screen, int count, bool is_up) {
+    if ((screen->row < screen->area_first) || (screen->row > screen->area_last)) {
+        return;
+    }
+    count = limit(count, 1, (screen->area_last - screen->row) + 1);
+    for (int i = 0; i < count; i++) {
+        scroll_rows(screen, screen->row, screen->area_last, is_up);
+    }
+    screen->column = 0;
+}
+
 static void reset_colors(Screen *screen) {
     screen->foreground = FOREGROUND;
     screen->background = BACKGROUND;
@@ -303,6 +390,10 @@ static void set_style(Screen *screen, int number) {
  *   ESC [ r ; c H   cursor to row r and column c, from 1
  *   ESC [ K         clear from the cursor to the end of the line, 2 K: all of it
  *   ESC [ 2 J       clear the screen. The cursor stays
+ *   ESC [ f ; l r   only rows f to l scroll, from 1. None given: all. The
+ *                   cursor goes to the top left corner
+ *   ESC [ n M       delete n rows at the cursor, those below it move up
+ *   ESC [ n L       insert n rows at the cursor, those below it move down
  *   ESC [ n ; ... m bold, inverse and colors, see set_style
  *   ESC [ 6 n       report where the cursor is
  *   ESC [ ? 25 l    hide the cursor, h: show it
@@ -325,9 +416,7 @@ static void run_code(Screen *screen, uint8_t c) {
         screen->column = limit(column + ((number > 0) ? number : 1), 0, last_column);
         break;
     case 'H':
-        screen->row = limit(number - 1, 0, screen->rows - 1);
-        screen->line = line_at(screen, screen->row);
-        screen->column = limit(screen->parameters[1] - 1, 0, last_column);
+        move_cursor(screen, number - 1, screen->parameters[1] - 1);
         break;
     case 'K':
         if ((number == 0) || (number == 2)) {
@@ -342,6 +431,13 @@ static void run_code(Screen *screen, uint8_t c) {
             }
             screen->column = column;
         }
+        break;
+    case 'r':
+        set_area(screen, number, screen->parameters[1]);
+        break;
+    case 'M':
+    case 'L':
+        move_rows(screen, number, c == 'M');
         break;
     case 'n':
         if (number == 6) {
@@ -598,6 +694,8 @@ static Screen *create_screen(const VgaFont *font) {
     screen->has_scrolled = false;
     screen->row = 0;
     screen->line = screen->lines;
+    screen->area_first = 0;
+    screen->area_last = rows - 1;
     screen->column = 0;
     screen->state = STATE_TEXT;
     reset_colors(screen);

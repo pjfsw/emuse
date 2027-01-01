@@ -12,6 +12,7 @@ The repo itself has three main purposes:
   - jofmodorese/boot/: system.asm, the SYSTEM.BIN loader started by the BIOS (raw image at $1000)
   - jofmodorese/legacy/shell/: the legacy shell (SHELL.EXE, hunk format), frozen
   - jofmodorese/legacy/ehbasic/: EhBASIC for the legacy shell (BASIC68K.EXE), frozen
+  - jofmodorese/legacy/edit/: the editor for the legacy shell (EDIT.EXE), frozen
   - jofmodorese/kernel/: the new kernel (planned), mainly C
   - jofmodorese/apps/: applications (edit/ in C, basic/ (EhBASIC for the new kernel), utils/)
 - An emulator of the SBC, written in C and SDL3, located in emu/ (emu/src, emu/include), that mimics

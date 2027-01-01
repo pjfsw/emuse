@@ -98,6 +98,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 add_subdirectory(jofmodorese/apps/edit edit)
+add_subdirectory(jofmodorese/legacy/edit legacy_edit)
 add_subdirectory(jofmodorese/kernel kernel)
 add_subdirectory(jofmodorese/apps/hello hello)
 add_subdirectory(jofmodorese/apps/basic basic)

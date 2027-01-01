@@ -7,7 +7,7 @@
       "includePath": [
         "${workspaceFolder}/jofmodorese/kernel/include",
         "${workspaceFolder}/jofmodorese/apps/edit/src",
-        "${workspaceFolder}/jofmodorese/apps/edit/include",
+        "${workspaceFolder}/jofmodorese/legacy/edit/include",
         "${workspaceFolder}/jofmodorese/include"
       ],
       "defines": [

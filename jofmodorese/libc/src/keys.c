@@ -63,6 +63,12 @@ int read_key(int timeout) {
         if (number == 3) {
             return KEY_DELETE;
         }
+        if (number == 5) {
+            return KEY_PAGE_UP;
+        }
+        if (number == 6) {
+            return KEY_PAGE_DOWN;
+        }
         return KEY_UNKNOWN;
     default:
         return KEY_UNKNOWN;     // F-keys...: not used (yet)

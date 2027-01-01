@@ -2,7 +2,6 @@
 #include "keys.h"
 
 #include "types.h"
-#include "stdio.h"
 #include "stdlib.h"
 #include "string.h"
 #include "unistd.h"
@@ -15,6 +14,7 @@
 #define ANSWER_TIMEOUT  300         // Milliseconds for the terminal to say how large it is
 #define OUTPUT_SIZE     256
 #define LONGEST_CODE    16          // Bytes
+#define LONGEST_GAP     4           // Characters: a code to pass them is as long
 
 // A character in the low byte, and its color in the high one: background in the high nibble
 typedef uint16_t Cell;
@@ -22,6 +22,7 @@ typedef uint16_t Cell;
 #define NORMAL_COLOR    ((COLOR_BLACK << 4) | COLOR_WHITE)
 #define BLANK           ((Cell)((NORMAL_COLOR << 8) | ' '))
 #define UNKNOWN         (-1)
+#define ONE_NUMBER      (-1)        // For send_code: there is no second number
 
 // The part of a row that has been drawn in since the last update: only that is
 // compared. From first up to, but not including, end. None if they are the same
@@ -68,6 +69,31 @@ static void send(const char *bytes, int count) {
 
 static void send_text(const char *text) {
     send(text, strlen(text));
+}
+
+/* Write the digits of number, and return where the next character goes */
+static char *put_number(char *to, int number) {
+    int rest = number / 10;
+    if (rest != 0) {
+        to = put_number(to, rest);
+    }
+    *to++ = (char)('0' + (number - (rest * 10)));
+    return to;
+}
+
+/* Send ESC [ first ; second letter, or ESC [ first letter. Not with snprintf: that takes several times as long */
+static void send_code(int first, int second, char letter) {
+    char code[LONGEST_CODE];
+    char *to = code;
+    *to++ = KEY_ESCAPE;
+    *to++ = '[';
+    to = put_number(to, first);
+    if (second != ONE_NUMBER) {
+        *to++ = ';';
+        to = put_number(to, second);
+    }
+    *to++ = letter;
+    send(code, to - code);
 }
 
 /*
@@ -179,30 +205,75 @@ void terminal_clear(void) {
     }
 }
 
-void terminal_put(int row, int column, char character) {
-    if ((row < 0) || (row >= terminal.rows) || (column < 0) || (column >= terminal.columns)) {
-        return;
+/*
+ * Find the part of count characters from column that fits on the row, and
+ * mark it as drawn in. Returns how many they are, and the first column of
+ * them in first: after column if that is to the left of the screen.
+ */
+static int start_drawing(int row, int column, int count, int *first) {
+    int end = column + count;
+    if (column < 0) {
+        column = 0;
     }
-    uint8_t c = (uint8_t)character;
-    if ((c < ' ') || (c == KEY_RUBOUT)) {
-        c = ' ';                    // A control character would move the cursor
+    if (end > terminal.columns) {
+        end = terminal.columns;
     }
-    terminal.wanted[(row * terminal.columns) + column] = (Cell)((terminal.color << 8) | c);
+    if ((row < 0) || (row >= terminal.rows) || (column >= end)) {
+        return 0;
+    }
     Range *changed = &terminal.changed[row];
     if (changed->first == changed->end) {
         changed->first = (uint8_t)column;
-        changed->end = (uint8_t)(column + 1);
-    } else if (column < changed->first) {
-        changed->first = (uint8_t)column;
-    } else if (column >= changed->end) {
-        changed->end = (uint8_t)(column + 1);
+        changed->end = (uint8_t)end;
+    } else {
+        if (column < changed->first) {
+            changed->first = (uint8_t)column;
+        }
+        if (end > changed->end) {
+            changed->end = (uint8_t)end;
+        }
     }
+    *first = column;
+    return end - column;
+}
+
+/* What to show for a character: a control character would move the cursor */
+static uint8_t visible(char character) {
+    uint8_t c = (uint8_t)character;
+    return ((c < ' ') || (c == KEY_RUBOUT)) ? ' ' : c;
+}
+
+void terminal_put(int row, int column, char character) {
+    terminal_fill(row, column, 1, character);
 }
 
 void terminal_print(int row, int column, const char *text) {
-    while (*text != '\0') {
-        terminal_put(row, column, *text++);
-        column++;
+    int first;
+    int count = start_drawing(row, column, strlen(text), &first);
+    if (count > 0) {
+        Cell *cell = &terminal.wanted[(row * terminal.columns) + first];
+        Cell color = (Cell)(terminal.color << 8);
+        text += first - column;
+        for (; count > 0; count--) {
+            uint8_t c = (uint8_t)*text++;
+            // Most characters are as they are: a call for each would take time
+            if ((c < ' ') || (c >= KEY_RUBOUT)) {
+                c = visible((char)c);
+            }
+            *cell++ = color | c;
+        }
+    }
+}
+
+void terminal_fill(int row, int column, int count, char character) {
+    int first;
+    count = start_drawing(row, column, count, &first);
+    if (count > 0) {
+        Cell *cell = &terminal.wanted[(row * terminal.columns) + first];
+        Cell filled = (Cell)((terminal.color << 8) | visible(character));
+        for (; count > 0; count--) {
+            *cell++ = filled;
+        }
     }
 }
 
@@ -216,48 +287,141 @@ void terminal_hide_cursor(void) {
     terminal.is_cursor_shown = false;
 }
 
-static void move_to(int row, int column) {
-    char code[LONGEST_CODE];
-    if ((terminal.row == row) && (terminal.column == column)) {
-        return;
-    }
-    if ((terminal.row == row) && (terminal.column < column)) {
-        snprintf(code, sizeof(code), "\x1b[%dC", column - terminal.column);     // Shorter
-    } else {
-        snprintf(code, sizeof(code), "\x1b[%d;%dH", row + 1, column + 1);
-    }
-    send_text(code);
-    terminal.row = row;
-    terminal.column = column;
-}
-
 /* The number in the code for a color: base is 30 for the foreground, 40 for the background */
 static int color_number(int color, int base) {
     return (color >= COLOR_BRIGHT) ? (base + 60 + (color - COLOR_BRIGHT)) : (base + color);
 }
 
 static void send_color(int color) {
-    char code[LONGEST_CODE];
     if (color == terminal.terminal_color) {
         return;
     }
     if (color == NORMAL_COLOR) {
         send_text("\x1b[0m");
     } else {
-        snprintf(code, sizeof(code), "\x1b[%d;%dm", color_number(color & 0x0f, 30), color_number(color >> 4, 40));
-        send_text(code);
+        send_code(color_number(color & 0x0f, 30), color_number(color >> 4, 40), 'm');
     }
     terminal.terminal_color = color;
 }
 
 static void send_cell(Cell cell) {
-    char character = (char)(cell & 0xff);
     send_color(cell >> 8);
-    send(&character, 1);
+    if (terminal.used == OUTPUT_SIZE) {
+        flush();
+    }
+    terminal.output[terminal.used++] = (char)(cell & 0xff);
     terminal.column++;
     if (terminal.column == terminal.columns) {
         terminal.row = UNKNOWN;     // Terminals do not agree on where it is after the last column
     }
+}
+
+/*
+ * Get to column by sending what is there already, if it is only a few
+ * characters in the color that is set: shorter than a code, and faster.
+ * Returns false if it is not.
+ */
+static bool pass_gap(int column) {
+    Cell *shown = &terminal.shown[terminal.row * terminal.columns];
+    if ((column - terminal.column) > LONGEST_GAP) {
+        return false;
+    }
+    for (int i = terminal.column; i < column; i++) {
+        if ((shown[i] >> 8) != terminal.terminal_color) {
+            return false;
+        }
+    }
+    while (terminal.column < column) {
+        send_cell(shown[terminal.column]);
+    }
+    return true;
+}
+
+static void move_to(int row, int column) {
+    if ((terminal.row == row) && (terminal.column == column)) {
+        return;
+    }
+    if ((terminal.row == row) && (terminal.column < column)) {
+        if (pass_gap(column)) {
+            return;
+        }
+        send_code(column - terminal.column, ONE_NUMBER, 'C');   // Shorter
+    } else {
+        send_code(row + 1, column + 1, 'H');
+    }
+    terminal.row = row;
+    terminal.column = column;
+}
+
+/* Move the rows of a table as terminal_scroll does */
+static void move_rows(Cell *table, int first_row, int last_row, int count) {
+    Cell *first = &table[first_row * terminal.columns];
+    int all = ((last_row - first_row) + 1) * terminal.columns;
+    int moved = ((count > 0) ? count : -count) * terminal.columns;  // Cells that become free
+    int kept = all - moved;
+    Cell *cleared = first;
+    if (count > 0) {
+        memmove(first, &first[moved], kept * sizeof(Cell));
+        cleared = &first[kept];
+    } else {
+        memmove(&first[moved], first, kept * sizeof(Cell));
+    }
+    for (int i = 0; i < moved; i++) {
+        cleared[i] = BLANK;
+    }
+}
+
+/* Each row takes its range along: what was drawn in it is still to be sent */
+static void move_ranges(int first_row, int last_row, int count) {
+    int step = (count > 0) ? 1 : -1;
+    int row = (count > 0) ? first_row : last_row;
+    for (int left = (last_row - first_row) + 1; left > 0; left--) {
+        int from = row + count;
+        // Not with ?: vbcc puts a copy of the Range at an odd address then
+        if ((from >= first_row) && (from <= last_row)) {
+            terminal.changed[row] = terminal.changed[from];
+        } else {
+            terminal.changed[row].first = 0;
+            terminal.changed[row].end = 0;
+        }
+        row += step;
+    }
+}
+
+void terminal_scroll(int first_row, int last_row, int count) {
+    if (first_row < 0) {
+        first_row = 0;
+    }
+    if (last_row >= terminal.rows) {
+        last_row = terminal.rows - 1;
+    }
+    int height = (last_row - first_row) + 1;
+    if ((height <= 0) || (count == 0)) {
+        return;
+    }
+    if ((count >= height) || (count <= -height)) {
+        // Nothing is left of them. Also for a single row: an area has at least two
+        int color = terminal.color;
+        terminal.color = NORMAL_COLOR;
+        for (int row = first_row; row <= last_row; row++) {
+            terminal_fill(row, 0, terminal.columns, ' ');
+        }
+        terminal.color = color;
+        return;
+    }
+    move_rows(terminal.wanted, first_row, last_row, count);
+    move_rows(terminal.shown, first_row, last_row, count);
+    move_ranges(first_row, last_row, count);
+    // Delete rows at the top of the area, or insert them: the rest of it moves, nothing below
+    send_color(NORMAL_COLOR);       // The new rows get the color that is set
+    send_code(first_row + 1, last_row + 1, 'r');
+    terminal.row = 0;               // Setting the area moves the cursor there
+    terminal.column = 0;
+    move_to(first_row, 0);
+    send_code((count > 0) ? count : -count, ONE_NUMBER, (count > 0) ? 'M' : 'L');
+    send_text("\x1b[r");            // The whole screen again
+    terminal.row = 0;
+    terminal.column = 0;
 }
 
 static void update_row(int row, int first, int end) {
@@ -302,4 +466,21 @@ void terminal_update(void) {
         terminal.is_terminal_cursor_on = terminal.is_cursor_shown;
     }
     flush();
+}
+
+void terminal_redraw(void) {
+    int count = terminal.rows * terminal.columns;
+    send_text("\x1b[r\x1b[0m\x1b[2J");
+    for (int i = 0; i < count; i++) {
+        terminal.shown[i] = BLANK;
+    }
+    for (int row = 0; row < terminal.rows; row++) {
+        terminal.changed[row].first = 0;
+        terminal.changed[row].end = (uint8_t)terminal.columns;
+    }
+    terminal.terminal_color = NORMAL_COLOR;
+    terminal.row = UNKNOWN;
+    terminal.column = UNKNOWN;
+    terminal.is_terminal_cursor_on = !terminal.is_cursor_shown;     // Sent again too
+    terminal_update();
 }

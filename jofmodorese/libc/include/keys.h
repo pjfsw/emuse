@@ -19,6 +19,8 @@
 #define KEY_DELETE      0x104
 #define KEY_UP          0x105
 #define KEY_DOWN        0x106
+#define KEY_PAGE_UP     0x107
+#define KEY_PAGE_DOWN   0x108
 #define KEY_UNKNOWN     0x1FF
 
 #define WAIT_FOREVER    (-1)
